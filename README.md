@@ -62,6 +62,18 @@ Delete the plugin folder:
 ```
 Your saves remain 100% vanilla-compatible.
 
+## Run 1 Decisions & Learnings
+
+Key rulings and technical findings discovered while building and solo-testing Attempt #1 (tracked back into [`kinggs/qol-craft#4`](https://github.com/kinggs/qol-craft/issues/4)):
+
+- **Server-authoritative storage (Build `26411416`):** Both player backpacks and world lockers live in `InventoriesHandler._allWorldInventories` on the host, allowing single-authority atomic transfers, batched native `DirtyInventoryClientRpc`, and native busy-locker detection via `_clientInventoryWatchers`.
+- **Unity 6 + BepInEx 5 black-screen fix:** Setting `HideManagerGameObject = true` in `BepInEx/config/BepInEx.cfg` is mandatory on Unity `6000.3.2f1` (otherwise GUI launches hang on a black screen during `BootScene` → `Intro`, even though `-batchmode -nographics` boots cleanly). `make install` and `Install-Mod.ps1` apply this automatically.
+- **Allow `G` inside Inventory & Locker UIs:** Blanket-blocking all open UIs felt frustrating in live play; switching to an explicit allowlist (`World`, `Equipment`, `Container`) plus a focused text-input guard keeps Chat and locker renaming safe while letting items vanish live from the open backpack grid.
+- **Line-of-sight off by default (`RequireLineOfSight = false`):** Strict wall raycasting felt overly restrictive in live play and was stricter than vanilla `MachineAutoCrafter` (which uses `Physics.OverlapSphereNonAlloc`). Kept as an opt-in mod setting for hosts who want strict LOS.
+- **Consumable reserve for hotbar-less play:** Keeping `1` of each consumable type (`Drinkable`, `Breathable`, `Eatable`, `Purify`) in the backpack replaces "hotbar immunity" cleanly without custom save data.
+- **Inspected next-milestone hooks:** Native **QoL** Options tab (`SpaceCraft.OptionsPanel.tabsButtons` / `tabsContent`) and save-safe `Alt+Click` item locking (`INV-2` via `InventoryBlock` + persistent `WorldObject.GetId()` in a local sidecar) are both clean and feasible.
+- **Process catch (OSS hygiene):** Switching from a local-only repo to a public push should always trigger the `open-source-repo` skill (`Profile: direct` for experimental runs) and `~/.dotfiles/bin/oss-audit`.
+
 ## Docs
 
 - [`docs/Scope.md`](docs/Scope.md) — Feature scope, Tier 1 boundary, and acceptance criteria
