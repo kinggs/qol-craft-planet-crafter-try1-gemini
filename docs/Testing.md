@@ -1,0 +1,34 @@
+# Verification & Testing Matrix
+
+## Verification Levels
+
+| Level | Method | What It Proves | What It Does *Not* Prove |
+|---|---|---|---|
+| **Build** | `make build` (`Release`, `-warnaserror`) | Referenced Build `26411416` + BepInEx `5.4.23.6` APIs compile cleanly. | Runtime loading, Harmony attach, input, UI, co-op RTT. |
+| **Pure-Logic Tests** | `make test` (linked NUnit tests, zero game DLLs) | Item conservation, 7/10 partial-fit full reporting, busy vs full vs unmatched, `[private]` exclusion, consumable reserves, host policy clamping, `ProtocolCodec` framing, simulated host + 2-guest race & retry deduplication. | Real Unity physics raycasts, InputSystem key delivery, NGO transport. |
+| **Static Inspection** | Direct decompilation of `Assembly-CSharp.dll` & `Unity.Netcode.Runtime.dll` (Build `26411416`) | Verified exact signatures, server authority for backpacks & lockers, `_clientInventoryWatchers`, `DirtyInventory`, `CustomMessagingManager`, and New Input System. | Runtime side effects. |
+| **Solo / Host Smoke** | Launch installed package via Steam/Proton + inspect `BepInEx/LogOutput.log` + live keypress test | Clean plugin load, Harmony attach, in-game Quick Deposit execution, HUD feedback, save/reload safety. | Guest RTT, vanilla peer coexistence, 3-player live race. |
+| **Live Co-op Matrix** | Two-machine (and 3-player for contention) co-op run + logs from all peers | Real co-op sync, vanilla-peer coexistence, live busy-locker skip, live contention safety. | Unexercised configurations. |
+
+## Co-op Verification Checklist
+
+- [ ] **Modded Host + Modded Guest:** Guest sees `"QoL Craft co-op sync active"` (or version mismatch warning if out of date); pressing `G` deposits into communal lockers and updates both guest backpack and host lockers cleanly.
+- [ ] **Modded Host + Vanilla Guest:** Zero errors/disconnects on vanilla guest; vanilla guest sees updated locker contents when opening lockers (or live if watching).
+- [ ] **Vanilla Host + Modded Guest:** Modded guest gets single clear toast (`"Quick Deposit requires the host to have QoL Craft"`); local state untouched.
+- [ ] **Busy-Locker Contention:** Host opens a matching locker; guest presses `G` → locker is skipped and guest sees `"Matching lockers busy: ..."`.
+- [ ] **Close / Immediate Reopen & Save / Reload:** Deposit, open/close/reopen locker, save, reload in vanilla and modded → exact item counts preserved.
+- [ ] **Three-Player Race & Disconnect Recovery:** Host + two guests race for the last slot; verify item conservation across all three peers and clean state after disconnect/reconnect.
+
+## Current Verification Status
+
+- **Date:** 2026-12-08
+- **Game Build:** `v2.104`, Steam Build ID `26411416` (Steam App `1284190`, Unity `6000.3.2.11106207`, Linux/Proton Experimental + BepInEx `5.4.23.6` `win_x64`)
+- **Confirmed:**
+  - Static assembly inspection (`Assembly-CSharp.dll`, `Unity.Netcode.Runtime.dll`)
+  - Pure-logic NUnit suite (`make test` — 18 tests passing in ~25 ms, zero game DLLs)
+  - `Release` build with `-warnaserror` (`make build`)
+  - Package build & POSIX zip hygiene verification (`make package`)
+  - Headless Proton boot smoke test of the installed package (`Planet Crafter.exe -batchmode -nographics` with `WINEDLLOVERRIDES="winhttp=n,b"`): confirmed Doorstop → BepInEx `5.4.23.6` → Harmony `PatchAll` → `Plugin.Awake()` loaded cleanly with zero errors/warnings and generated `BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg`.
+- **Pending (interactive / live playtests):**
+  - Interactive solo/host in-world Quick Deposit test (press `G` near matching lockers with partial fit 7/10, protected consumables, `[private]` locker, and wall-occluded locker; verify HUD toast + save/reload in vanilla)
+  - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race)
