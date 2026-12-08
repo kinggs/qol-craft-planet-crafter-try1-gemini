@@ -33,6 +33,12 @@ Player-constructed objects with linked inventories include non-storage machines 
 - `VehicleEquipment` / `ActionTakeControl` (vehicles)
 - `ActionOpenable.notAContainer` or `uiType != DataConfig.UiType.Container`
 
+## UI & Future Milestone Hooks Inspected (Build `26411416`)
+
+- **Vanilla range vs. line-of-sight:** `SpaceCraft.MachineGetInRange` (used by `MachineAutoCrafter`) scans nearby containers via `Physics.OverlapSphereNonAlloc` with zero wall line-of-sight blocking. Defaulting Quick Deposit to `RequireLineOfSight = false` matches vanilla storage-range ergonomics while keeping strict LOS opt-in.
+- **Native in-game Options tab (`SpaceCraft.OptionsPanel`):** Exposes parallel `public List<GameObject> tabsContent` and `public List<GameObject> tabsButtons` plus `OnClickTab(int)`. Cloning an existing tab button + content panel makes a native **QoL** Options tab feasible without IMGUI overlays.
+- **Save-safe item locking / favoriting (`INV-2`, `SpaceCraft.InventoryBlock` + `InventoryDisplayer`):** `InventoryBlock` already has native `lockedImage` / `lockBigIcon` UI elements, and `InventoryDisplayer.OnImageClicked` intercepts slot clicks. Because backpacks are dynamic `List<WorldObject>` (no fixed slot indices), `Alt+Click` item locking should track persistent `WorldObject.GetId()` in a local sidecar outside game saves (zero custom save data) and include locked IDs in `QuickDepositReq` for co-op.
+
 ## Community Ecosystem & License Notes
 
 - **`akarnokd/ThePlanetCrafterMods`** ([GitHub](https://github.com/akarnokd/ThePlanetCrafterMods)) — Popular collection of BepInEx utility mods for *The Planet Crafter* (including storage/auto-store/machine deposit mods).

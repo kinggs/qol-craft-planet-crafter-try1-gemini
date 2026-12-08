@@ -101,7 +101,7 @@ namespace QolCraftPlanetCrafter.Logic
             enabled: true,
             maxReachMeters: 10f,
             maxItemsPerTransfer: 0,
-            requireLineOfSight: true,
+            requireLineOfSight: false,
             defaultKeepPerConsumableKind: 1);
 
         public static float ClampReach(float reach)

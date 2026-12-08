@@ -28,10 +28,12 @@
   - Pure-logic NUnit suite (`make test` — 21 tests passing in ~25 ms, zero game DLLs)
   - `Release` build with `-warnaserror` (`make build`)
   - Package build & POSIX zip hygiene verification (`make package`)
-  - Proton boot & live solo in-game test (Kenny, `v2.104` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
+  - Proton boot & live solo in-game tests (Kenny, `v2.104` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
     - Verified `HideManagerGameObject = true` in `BepInEx.cfg` resolves the Unity 6 `BootScene` → `Intro` black-screen hang.
     - Verified pressing `G` in-world deposits matching backpack items into nearby lockers and reports full-locker feedback cleanly when a matching locker is full.
+    - Verified pressing `G` **with Inventory (`Tab`) open** deposits cleanly and updates the open backpack grid (`0.1.0+b2.c202d17`).
+    - Verified **typing mode** (Chat / locker rename) does not trigger `G`.
+    - UX finding from solo play: default `RequireLineOfSight = true` felt overly restrictive compared to vanilla `MachineAutoCrafter` (which uses `Physics.OverlapSphereNonAlloc` without wall raycasts) → flipped default to `RequireLineOfSight = false`.
 - **Pending (interactive / live playtests):**
-  - Re-verify `G` while Inventory (`Tab`) or a locker (`Container`) window is open (added after first solo playtest)
-  - Solo/host edge checks: `[private]` locker exclusion, wall-occluded locker skip, consumable reserve (keep 1 per kind), and vanilla save/reload check
-  - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race)
+  - Solo/host checks: `[private]` locker exclusion (re-test), reach with `RequireLineOfSight = false`, consumable reserve (keep 1 per kind), and vanilla save/reload check
+  - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race — deferred until a co-op session is available)

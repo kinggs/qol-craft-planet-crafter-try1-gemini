@@ -51,8 +51,8 @@ namespace QolCraftPlanetCrafter
             RequireLineOfSight = config.Bind(
                 "HostPolicy",
                 "RequireLineOfSight",
-                true,
-                "When true, the host blocks deposits into lockers behind solid walls, floors, or terrain.");
+                false,
+                "Optional strictness: when true, the host blocks deposits into lockers behind walls/floors. Default false matches vanilla Auto-Crafter sphere reach.");
 
             KeepPerConsumableKind = config.Bind(
                 "QuickDeposit",

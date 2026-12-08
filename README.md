@@ -14,7 +14,7 @@ Return from a loot run and press **`G`** (configurable) to deposit matching back
 - **Strict matching:** Only deposits into player-built communal storage lockers/crates that already contain at least one of the same item. Never pollutes empty lockers, machines, shredders, growers, death crates, vehicles, or world wreck crates.
 - **Smart protection:** Leaves vanilla-locked items and non-destroyable items untouched, and keeps **1 of each consumable type** (water, oxygen, food, purification — configurable) in your backpack while depositing extras.
 - **Co-op hygiene (`[private]`):** Add `[private]` anywhere in a locker's in-game label to exclude it from communal Quick Deposit (zero custom save data).
-- **Vanilla reach & wall rules:** Enforces host-configured max reach (default **10m**) and line-of-sight blocking through solid walls/floors on the current planet.
+- **Vanilla reach (optional line-of-sight):** Enforces host-configured max reach (default **10m**) on the current planet. Line-of-sight wall blocking defaults to **off** (matching vanilla Auto-Crafter sphere reach) and can be toggled on via `HostPolicy.RequireLineOfSight`.
 - **Actionable feedback:** Reports deposited units and destination lockers via the native HUD feed, distinguishing remaining items blocked by **full lockers**, **busy lockers** (currently open by another player), or **no matching locker**.
 - **Server-authoritative co-op & vanilla-peer safe:** Uses *The Planet Crafter*'s server-authoritative inventory ownership to debit backpacks and credit lockers atomically on the host, then replicates via batched native `DirtyInventoryClientRpc`. Host never sends custom messages to unmodded peers.
 - **100% vanilla save compatible:** Zero custom save data. Removing the mod leaves worlds completely loadable in vanilla.
@@ -53,7 +53,7 @@ After the first launch, edit:
 ```text
 <The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg
 ```
-Key settings: `Hotkey` (`G`), `KeepPerConsumableKind` (`1`), `PersonalReachMeters` (`10`), `HostPolicy.MaxReachMeters` (`10`), `HostPolicy.RequireLineOfSight` (`true`), `HostPolicy.PrivateLockerTag` (`[private]`).
+Key settings: `Hotkey` (`G`), `KeepPerConsumableKind` (`1`), `PersonalReachMeters` (`10`), `HostPolicy.MaxReachMeters` (`10`), `HostPolicy.RequireLineOfSight` (`false`), `HostPolicy.PrivateLockerTag` (`[private]`).
 
 ### 5. Remove
 Delete the plugin folder:
