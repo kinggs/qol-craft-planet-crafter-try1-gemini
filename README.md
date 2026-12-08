@@ -1,4 +1,9 @@
-# QoL Craft — The Planet Crafter
+# QoL Craft — The Planet Crafter (Attempt #1 / Experimental Run — Gemini)
+
+> [!NOTE]
+> **This repository is Attempt #1 (an experimental dry run)** built with Google Antigravity (Gemini) against [`kinggs/qol-craft`](https://github.com/kinggs/qol-craft) (`27f6a8f7b1859576ae07e2787069653e80ce703e`) to stress-test the `qol-craft` engineering playbook and harvest learnings for future runs across multiple coding agents.
+>
+> It is **playable** (Milestone 1 Quick Deposit, solo-verified on game `v2.104` / Build `26411416`), but it is **not** the final canonical `qol-craft-planet-crafter` release — that repo name is intentionally kept free for later iterations.
 
 A clean, co-op-first **Tier 1 Vanilla+** quality-of-life BepInEx 5 mod for *The Planet Crafter* built using the [`qol-craft`](https://github.com/kinggs/qol-craft) engineering playbook.
 
