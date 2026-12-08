@@ -30,6 +30,7 @@ If game or BepInEx DLLs are missing, the `ValidateGameReferences` MSBuild target
 ## Logs & Config Paths
 
 - **BepInEx log:** `<The Planet Crafter>/BepInEx/LogOutput.log`
+- **BepInEx config:** `<The Planet Crafter>/BepInEx/config/BepInEx.cfg` — must set `HideManagerGameObject = true` (Unity 6000.3 black-screen fix; `make install` / `Install-Mod.ps1` applies this automatically when the file exists)
 - **Mod config:** `<The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg`
 - **Linux/Proton save files:** `~/.local/share/Steam/steamapps/compatdata/1284190/pfx/drive_c/users/steamuser/AppData/LocalLow/MijuGames/Planet Crafter/`
 - **Linux/Proton Steam launch options:** `WINEDLLOVERRIDES="winhttp=n,b" %command%`

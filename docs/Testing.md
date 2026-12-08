@@ -25,10 +25,13 @@
 - **Game Build:** `v2.104`, Steam Build ID `26411416` (Steam App `1284190`, Unity `6000.3.2.11106207`, Linux/Proton Experimental + BepInEx `5.4.23.6` `win_x64`)
 - **Confirmed:**
   - Static assembly inspection (`Assembly-CSharp.dll`, `Unity.Netcode.Runtime.dll`)
-  - Pure-logic NUnit suite (`make test` — 18 tests passing in ~25 ms, zero game DLLs)
+  - Pure-logic NUnit suite (`make test` — 21 tests passing in ~25 ms, zero game DLLs)
   - `Release` build with `-warnaserror` (`make build`)
   - Package build & POSIX zip hygiene verification (`make package`)
-  - Headless Proton boot smoke test of the installed package (`Planet Crafter.exe -batchmode -nographics` with `WINEDLLOVERRIDES="winhttp=n,b"`): confirmed Doorstop → BepInEx `5.4.23.6` → Harmony `PatchAll` → `Plugin.Awake()` loaded cleanly with zero errors/warnings and generated `BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg`.
+  - Proton boot & live solo in-game test (Kenny, `v2.104` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
+    - Verified `HideManagerGameObject = true` in `BepInEx.cfg` resolves the Unity 6 `BootScene` → `Intro` black-screen hang.
+    - Verified pressing `G` in-world deposits matching backpack items into nearby lockers and reports full-locker feedback cleanly when a matching locker is full.
 - **Pending (interactive / live playtests):**
-  - Interactive solo/host in-world Quick Deposit test (press `G` near matching lockers with partial fit 7/10, protected consumables, `[private]` locker, and wall-occluded locker; verify HUD toast + save/reload in vanilla)
+  - Re-verify `G` while Inventory (`Tab`) or a locker (`Container`) window is open (added after first solo playtest)
+  - Solo/host edge checks: `[private]` locker exclusion, wall-occluded locker skip, consumable reserve (keep 1 per kind), and vanilla save/reload check
   - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race)

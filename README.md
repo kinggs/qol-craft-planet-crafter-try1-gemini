@@ -17,8 +17,9 @@ Return from a loot run and press **`G`** (configurable) to deposit matching back
 ## Install & Run
 
 ### 1. Prerequisites
-- *The Planet Crafter* (Steam, Unity/Mono)
-- **BepInEx 5** (`5.4.23.x` `win_x64`) extracted into your *The Planet Crafter* game folder.
+- *The Planet Crafter* (Steam, Unity 6 / Mono)
+- **BepInEx 5** (`5.4.23.6+` `win_x64`) extracted into your *The Planet Crafter* game folder.
+- **Required `BepInEx.cfg` setting (Unity 6 fix):** set `HideManagerGameObject = true` in `<The Planet Crafter>/BepInEx/config/BepInEx.cfg` (leaving it `false` causes a black-screen hang on `BootScene` → `Intro`; `make install` applies this automatically if `BepInEx.cfg` already exists).
 - **Linux / Steam Proton launch option (one-time):**
   ```text
   WINEDLLOVERRIDES="winhttp=n,b" %command%
@@ -39,7 +40,7 @@ make install
 ### 3. Use In-Game
 1. Load a solo or hosted co-op save.
 2. Stand near one or more storage lockers/crates already holding items you carry (within 10m, unobstructed by walls).
-3. Close any open UI window and press **`G`**.
+3. Press **`G`** — works both in normal gameplay and while your Inventory (`Tab`) or a locker (`Container`) window is open (still blocked in Chat, locker rename, Pause, Options, and other menus).
 4. Watch the native HUD notification confirm deposited count, destination lockers, and any full/busy leftovers.
 
 ### 4. Configure

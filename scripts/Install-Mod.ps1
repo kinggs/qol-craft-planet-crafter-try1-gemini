@@ -30,5 +30,16 @@ if (Test-Path $TargetDir) {
 }
 
 Expand-Archive -Path $ZipFile.FullName -DestinationPath $PluginsRoot -Force
+
+$BepInExCfg = Join-Path $GamePath "BepInEx\config\BepInEx.cfg"
+if (Test-Path $BepInExCfg) {
+    $cfgContent = Get-Content -Raw $BepInExCfg
+    if ($cfgContent -match "(?m)^HideManagerGameObject = false") {
+        $cfgContent = $cfgContent -replace "(?m)^HideManagerGameObject = false", "HideManagerGameObject = true"
+        Set-Content -Path $BepInExCfg -Value $cfgContent -NoNewline
+        Write-Host "Updated BepInEx.cfg: HideManagerGameObject = true (required for Planet Crafter / Unity 6)."
+    }
+}
+
 Write-Host "Installed $($ZipFile.Name) to $TargetDir"
 Get-Content (Join-Path $TargetDir "version.txt")

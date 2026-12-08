@@ -1,10 +1,13 @@
 using System;
 using QolCraftPlanetCrafter.Logic;
 using SpaceCraft;
+using TMPro;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.UI;
 
 namespace QolCraftPlanetCrafter
 {
@@ -64,10 +67,19 @@ namespace QolCraftPlanetCrafter
             }
 
             WindowsHandler windowsHandler = Managers.GetManager<WindowsHandler>();
+            QuickDepositUiContext uiContext = QuickDepositUiContext.World;
             if (windowsHandler != null && windowsHandler.GetHasUiOpen())
             {
-                // Strict input hygiene: never fire while Chat, TextInput, Pause, Options, or any UI window is open.
-                return false;
+                DataConfig.UiType openedUi = windowsHandler.GetOpenedUi();
+                if (openedUi == DataConfig.UiType.Equipment || openedUi == DataConfig.UiType.Container)
+                {
+                    uiContext = QuickDepositUiContext.InventoryOrContainer;
+                }
+                else
+                {
+                    // Strict allowlist: never fire in Chat, TextInput (locker rename), Pause, Options, Feedback, etc.
+                    uiContext = QuickDepositUiContext.BlockedUi;
+                }
             }
 
             PlayersManager playersManager = Managers.GetManager<PlayersManager>();
@@ -78,12 +90,30 @@ namespace QolCraftPlanetCrafter
             }
 
             PlayerCanAct canAct = activePlayer.GetPlayerCanAct();
-            if (canAct != null && !canAct.GetCanMove())
+            bool canMove = canAct == null || canAct.GetCanMove();
+            bool canMoveAfterStart = canAct == null || canAct.GetCanMoveAfterStart();
+            bool isTextInputFocused = IsAnyTextInputFocused();
+
+            return InputGuard.CanTrigger(uiContext, canMove, canMoveAfterStart, isTextInputFocused);
+        }
+
+        private static bool IsAnyTextInputFocused()
+        {
+            EventSystem eventSystem = EventSystem.current;
+            if (eventSystem == null || eventSystem.currentSelectedGameObject == null)
             {
                 return false;
             }
 
-            return true;
+            GameObject selected = eventSystem.currentSelectedGameObject;
+            TMP_InputField tmpInput = selected.GetComponent<TMP_InputField>();
+            if (tmpInput != null && tmpInput.isFocused)
+            {
+                return true;
+            }
+
+            InputField legacyInput = selected.GetComponent<InputField>();
+            return legacyInput != null && legacyInput.isFocused;
         }
 
         private void TriggerQuickDeposit()
@@ -148,7 +178,7 @@ namespace QolCraftPlanetCrafter
                 BaseHudHandler hud = Managers.GetManager<BaseHudHandler>();
                 if (hud != null)
                 {
-                    hud.DisplayInfoText(message, 3f);
+                    hud.DisplayInfoText(message, 3f, forceDisplay: true);
                 }
             }
             catch (Exception ex)

@@ -21,6 +21,7 @@
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/DepositFeedbackFormatter.cs" Link="Logic/DepositFeedbackFormatter.cs" />
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/ProtocolCodec.cs" Link="Logic/ProtocolCodec.cs" />
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/OperationCoordinator.cs" Link="Logic/OperationCoordinator.cs" />
+    <Compile Include="../../src/QolCraftPlanetCrafter/Logic/InputGuard.cs" Link="Logic/InputGuard.cs" />
   </ItemGroup>
 
 </Project>

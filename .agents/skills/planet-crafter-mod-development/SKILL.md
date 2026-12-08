@@ -29,7 +29,7 @@ Do **not** treat every `WorldObject` with `HasLinkedInventory()` as a storage lo
 ## Input & UI Hygiene
 
 - **New Input System only:** Build `26411416` uses `Unity.InputSystem` exclusively (`Keyboard.current`). Do not call legacy `UnityEngine.Input.GetKey*`.
-- **Window/typing guard:** Check `Managers.GetManager<WindowsHandler>().GetHasUiOpen()` and `activePlayer.GetPlayerCanAct().GetCanMove()` before acting on world hotkeys so chat, locker renaming (`TextInput`), pause, and options never leak keystrokes.
+- **Window/typing allowlist:** `PlayerCanAct.GetCanMove()` returns `false` whenever *any* UI window is open (`_windowsHandler.GetHasUiOpen()`). To allow safe inventory shortcuts (e.g. Quick Deposit in `DataConfig.UiType.Equipment` or `DataConfig.UiType.Container`), use an explicit `UiType` allowlist (`Null`, `Equipment`, `Container`), check `GetCanMoveAfterStart()` when inside an allowed inventory UI, and guard `EventSystem.current` against focused `TMP_InputField` / `InputField` so chat, locker renaming (`TextInput`), pause, and options never leak keystrokes.
 - **Native HUD feedback:** Use `Managers.GetManager<DisplayersHandler>().GetInformationsDisplayer().AddInformation(lifeTime, text, DataConfig.UiInformationsType.OutInventory, null)` for non-intrusive native toasts.
 - **Official modded flag:** `SpaceCraft.ModHelper.GetIsModded()` checks `BepInEx\plugins` natively and appends `- Modded` to the version string in `BaseHudHandler`.
 
@@ -38,7 +38,8 @@ Do **not** treat every `WorldObject` with `HasLinkedInventory()` as a storage lo
 - `NetworkManager.Singleton.CustomMessagingManager.InvokeNamedMessage` silently drops unregistered named message hashes without error or disconnect.
 - Always keep custom traffic strictly opt-in from modded clients (`Hello` → `HelloAck`) so vanilla peers never receive custom messages.
 
-## Linux / Proton
+## BepInEx 5 & Linux / Proton
 
-- Extract `BepInEx_win_x64` into the Steam game folder and launch with `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+- **Mandatory Unity 6 config:** Set `HideManagerGameObject = true` in `BepInEx/config/BepInEx.cfg`. With the default `false`, Build `26411416` (Unity `6000.3.2f1`) hangs on a plain black screen during the `BootScene` → `Intro` transition (verified live on Arch/Omarchy + Proton Experimental).
+- Extract `BepInEx_win_x64` (`5.4.23.6+`) into the Steam game folder and launch with `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
 - Always package release zips with POSIX `/` entry paths (never `\`).
