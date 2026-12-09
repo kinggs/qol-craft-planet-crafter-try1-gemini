@@ -82,7 +82,8 @@ Key rulings and technical findings discovered while building and solo-testing At
 - [`docs/Scope.md`](docs/Scope.md) — Feature scope, Tier 1 boundary, and acceptance criteria
 - [`docs/Development.md`](docs/Development.md) — Building, packaging, overrides, and log paths
 - [`docs/Testing.md`](docs/Testing.md) — Verification matrix and current verified status
-- [`docs/Research.md`](docs/Research.md) — Assembly audit, authority model, and reference mod licenses
+- [`docs/Research.md`](docs/Research.md) — Assembly audit, authority model, and reference implementations
+- [`docs/QolCraftHandoff.md`](docs/QolCraftHandoff.md) — Complete handoff package & decision tally for folding Attempt #1 learnings into `kinggs/qol-craft`
 
 ## License
 

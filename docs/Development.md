@@ -3,7 +3,7 @@
 ## Toolchain
 
 - `.NET 10 SDK` (pinned via `mise.toml`: `mise install`)
-- *The Planet Crafter* local Steam installation (Unity / Mono)
+- *The Planet Crafter* local Steam installation (Unity 6 / Mono)
 - BepInEx 5 (`5.4.23.6` `win_x64`) extracted into the game folder
 
 ## Path Override
@@ -27,10 +27,12 @@ If game or BepInEx DLLs are missing, the `ValidateGameReferences` MSBuild target
 - `scripts/Install-Mod.ps1` — Windows equivalent for co-op host installs.
 - `scripts/publish-dev.sh` — optional rolling `dev-latest` GitHub prerelease upload for two-machine co-op testing (run only when intentionally publishing).
 
-## Logs & Config Paths
+## Logs, Config & Save Safety
 
 - **BepInEx log:** `<The Planet Crafter>/BepInEx/LogOutput.log`
-- **BepInEx config:** `<The Planet Crafter>/BepInEx/config/BepInEx.cfg` — must set `HideManagerGameObject = true` (Unity 6000.3 black-screen fix; `make install` / `Install-Mod.ps1` applies this automatically when the file exists)
-- **Mod config:** `<The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg`
+- **BepInEx config:** `<The Planet Crafter>/BepInEx/config/BepInEx.cfg` — must set `HideManagerGameObject = true` (Unity 6 black-screen fix; `make install` / `Install-Mod.ps1` applies this automatically when the file exists)
+- **Mod config:** `<The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg` (enable `Diagnostics.DebugLogging = true` for `Stopwatch` timing and container/producer scan counts)
+- **Local item-lock sidecar:** `<The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.locks.txt` (stores `Alt+Click` locked `WorldObjectId`s outside game saves)
 - **Linux/Proton save files:** `~/.local/share/Steam/steamapps/compatdata/1284190/pfx/drive_c/users/steamuser/AppData/LocalLow/MijuGames/Planet Crafter/`
+  - **Safe playtesting tip:** Back up your main save and clone it (e.g., `QolTest-1.json`) before testing experimental builds. Remember to also update `"saveDisplayName":"QolTest-1"` inside the cloned JSON so the Load Game menu distinguishes it from the original save.
 - **Linux/Proton Steam launch options:** `WINEDLLOVERRIDES="winhttp=n,b" %command%`
