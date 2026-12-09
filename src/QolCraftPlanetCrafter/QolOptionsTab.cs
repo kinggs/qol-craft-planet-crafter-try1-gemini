@@ -71,7 +71,7 @@ namespace QolCraftPlanetCrafter
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogWarning($"[OptionsTab] Could not inject native QoL Options tab: {ex.Message}");
+                Plugin.Log.LogWarning($"[OptionsTab] Could not inject native QoL-Craft Options tab: {ex.Message}");
             }
         }
 
@@ -83,8 +83,8 @@ namespace QolCraftPlanetCrafter
                 return;
             }
 
-            GameObject templateToggleRow = FindControlRowTemplate<Toggle>(panel.tabsContent);
-            GameObject templateSliderRow = FindControlRowTemplate<Slider>(panel.tabsContent);
+            GameObject templateToggleRow = FindRealToggleRowTemplate(panel.tabsContent);
+            GameObject templateSliderRow = FindRealSliderRowTemplate(panel.tabsContent);
 
             int newTabIndex = panel.tabsContent.Count;
 
@@ -99,7 +99,7 @@ namespace QolCraftPlanetCrafter
             Color nativeTextColor = buttonLabel != null ? buttonLabel.color : Color.white;
             if (buttonLabel != null)
             {
-                buttonLabel.text = "QoL";
+                buttonLabel.text = "QoL-Craft";
             }
 
             Button qolButton = qolButtonGo.GetComponentInChildren<Button>(includeInactive: true);
@@ -125,7 +125,7 @@ namespace QolCraftPlanetCrafter
             TMP_Text statusText = CreateStatusHeader(listParent, nativeFont, nativeTextColor);
             controller.Initialize(statusText);
 
-            // 4. Live config controls cloned from vanilla Toggle / Slider rows.
+            // 4. Live config controls cloned from real vanilla Toggle / Slider rows (never TMP_Dropdown!).
             ModConfig cfg = Plugin.Settings;
 
             if (templateToggleRow != null)
@@ -238,7 +238,8 @@ namespace QolCraftPlanetCrafter
             controller.RefreshAll();
 
             Plugin.Log.LogInfo(
-                $"[OptionsTab] Native QoL Options tab injected (tabIndex={newTabIndex}, hasToggleTemplate={templateToggleRow != null}, hasSliderTemplate={templateSliderRow != null}).");
+                $"[OptionsTab] Native QoL-Craft Options tab injected (tabIndex={newTabIndex}, "
+                + $"toggleTemplate={templateToggleRow?.name ?? "none"}, sliderTemplate={templateSliderRow?.name ?? "none"}).");
         }
 
         private static Transform ResolveListParent(GameObject tabContent)
@@ -316,8 +317,13 @@ namespace QolCraftPlanetCrafter
             return tmp;
         }
 
-        private static GameObject FindControlRowTemplate<TControl>(List<GameObject> tabsContent) where TControl : Component
+        private static GameObject FindRealToggleRowTemplate(List<GameObject> tabsContent)
         {
+            // IMPORTANT: TMP_Dropdown embeds a hidden Toggle inside its Template/Item prefab!
+            // Always reject any Toggle inside a Dropdown/TMP_Dropdown, and prefer rows driven
+            // by a GameOptionsUtility.Toggle* option component.
+            GameObject fallback = null;
+
             for (int i = 0; i < tabsContent.Count; i++)
             {
                 GameObject tab = tabsContent[i];
@@ -326,28 +332,126 @@ namespace QolCraftPlanetCrafter
                     continue;
                 }
 
-                TControl control = tab.GetComponentInChildren<TControl>(includeInactive: true);
-                if (control == null)
+                Toggle[] toggles = tab.GetComponentsInChildren<Toggle>(includeInactive: true);
+                for (int j = 0; j < toggles.Length; j++)
+                {
+                    Toggle toggle = toggles[j];
+                    if (toggle == null)
+                    {
+                        continue;
+                    }
+
+                    if (toggle.GetComponentInParent<TMP_Dropdown>() != null
+                        || toggle.GetComponentInParent<Dropdown>() != null)
+                    {
+                        continue;
+                    }
+
+                    GameObject row = ResolveOptionRowRoot(toggle.transform, tab.transform);
+                    if (row == null)
+                    {
+                        continue;
+                    }
+
+                    if (row.GetComponentInChildren<TMP_Dropdown>(includeInactive: true) != null
+                        || row.GetComponentInChildren<Dropdown>(includeInactive: true) != null)
+                    {
+                        continue;
+                    }
+
+                    if (HasGameOptionsBehaviour(toggle.gameObject, "Toggle"))
+                    {
+                        return row;
+                    }
+
+                    if (fallback == null)
+                    {
+                        fallback = row;
+                    }
+                }
+            }
+
+            return fallback;
+        }
+
+        private static GameObject FindRealSliderRowTemplate(List<GameObject> tabsContent)
+        {
+            GameObject fallback = null;
+
+            for (int i = 0; i < tabsContent.Count; i++)
+            {
+                GameObject tab = tabsContent[i];
+                if (tab == null)
                 {
                     continue;
                 }
 
-                // Walk up until we find the direct child of a LayoutGroup (the option row container).
-                Transform candidate = control.transform;
-                while (candidate.parent != null && candidate.parent != tab.transform)
+                Slider[] sliders = tab.GetComponentsInChildren<Slider>(includeInactive: true);
+                for (int j = 0; j < sliders.Length; j++)
                 {
-                    if (candidate.parent.GetComponent<LayoutGroup>() != null)
+                    Slider slider = sliders[j];
+                    if (slider == null)
                     {
-                        return candidate.gameObject;
+                        continue;
                     }
 
-                    candidate = candidate.parent;
-                }
+                    GameObject row = ResolveOptionRowRoot(slider.transform, tab.transform);
+                    if (row == null)
+                    {
+                        continue;
+                    }
 
-                return control.transform.parent != null ? control.transform.parent.gameObject : control.gameObject;
+                    if (HasGameOptionsBehaviour(slider.gameObject, "Slider"))
+                    {
+                        return row;
+                    }
+
+                    if (fallback == null)
+                    {
+                        fallback = row;
+                    }
+                }
             }
 
-            return null;
+            return fallback;
+        }
+
+        private static GameObject ResolveOptionRowRoot(Transform controlTransform, Transform tabRoot)
+        {
+            Transform candidate = controlTransform;
+            while (candidate.parent != null && candidate.parent != tabRoot)
+            {
+                if (candidate.parent.GetComponent<VerticalLayoutGroup>() != null)
+                {
+                    return candidate.gameObject;
+                }
+
+                candidate = candidate.parent;
+            }
+
+            return controlTransform.parent != null ? controlTransform.parent.gameObject : controlTransform.gameObject;
+        }
+
+        private static bool HasGameOptionsBehaviour(GameObject go, string typePrefix)
+        {
+            MonoBehaviour[] behaviours = go.GetComponents<MonoBehaviour>();
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                MonoBehaviour b = behaviours[i];
+                if (b == null)
+                {
+                    continue;
+                }
+
+                Type type = b.GetType();
+                if ((type.Namespace ?? string.Empty).StartsWith("GameOptionsUtility", StringComparison.Ordinal)
+                    && type.Name.StartsWith(typePrefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void AddToggleRow(
@@ -363,10 +467,10 @@ namespace QolCraftPlanetCrafter
             StripVanillaOptionBehaviours(row);
             StripLocalizationComponents(row);
 
-            TMP_Text label = FindPrimaryLabel(row);
-            if (label != null)
+            TMP_Text[] texts = row.GetComponentsInChildren<TMP_Text>(includeInactive: true);
+            if (texts.Length > 0 && texts[0] != null)
             {
-                label.text = labelText;
+                texts[0].text = labelText;
             }
 
             Toggle toggle = row.GetComponentInChildren<Toggle>(includeInactive: true);
@@ -386,7 +490,7 @@ namespace QolCraftPlanetCrafter
             Transform parent,
             GameObject templateRow,
             QolOptionsTabController controller,
-            string labelPrefix,
+            string labelTitle,
             string suffix,
             int minValue,
             int maxValue,
@@ -394,27 +498,52 @@ namespace QolCraftPlanetCrafter
             Action<int> setter)
         {
             GameObject row = UnityEngine.Object.Instantiate(templateRow, parent, worldPositionStays: false);
-            row.name = "QolRow_" + labelPrefix.Replace(" ", string.Empty);
+            row.name = "QolRow_" + labelTitle.Replace(" ", string.Empty);
             StripVanillaOptionBehaviours(row);
             StripLocalizationComponents(row);
 
-            TMP_Text label = FindPrimaryLabel(row);
             Slider slider = row.GetComponentInChildren<Slider>(includeInactive: true);
             if (slider == null)
             {
                 return;
             }
 
-            void UpdateLabel(int value)
+            // Planet Crafter slider rows contain a left title TMP_Text and a right value TMP_Text.
+            TMP_Text titleLabel = null;
+            TMP_Text valueLabel = null;
+            TMP_Text[] texts = row.GetComponentsInChildren<TMP_Text>(includeInactive: true);
+            for (int i = 0; i < texts.Length; i++)
             {
-                if (label != null)
+                if (texts[i] == null)
                 {
-                    label.text = string.Format(
-                        CultureInfo.InvariantCulture,
-                        "{0}: {1}{2}",
-                        labelPrefix,
-                        value,
-                        suffix);
+                    continue;
+                }
+
+                if (titleLabel == null)
+                {
+                    titleLabel = texts[i];
+                }
+                else if (valueLabel == null)
+                {
+                    valueLabel = texts[i];
+                    break;
+                }
+            }
+
+            void UpdateLabels(int value)
+            {
+                if (valueLabel != null)
+                {
+                    if (titleLabel != null)
+                    {
+                        titleLabel.text = labelTitle;
+                    }
+
+                    valueLabel.text = string.Format(CultureInfo.InvariantCulture, "{0}{1}", value, suffix);
+                }
+                else if (titleLabel != null)
+                {
+                    titleLabel.text = string.Format(CultureInfo.InvariantCulture, "{0}: {1}{2}", labelTitle, value, suffix);
                 }
             }
 
@@ -425,12 +554,12 @@ namespace QolCraftPlanetCrafter
 
             int initial = Mathf.Clamp(getter(), minValue, maxValue);
             slider.SetValueWithoutNotify(initial);
-            UpdateLabel(initial);
+            UpdateLabels(initial);
 
             slider.onValueChanged.AddListener(rawValue =>
             {
                 int intValue = Mathf.RoundToInt(rawValue);
-                UpdateLabel(intValue);
+                UpdateLabels(intValue);
                 setter(intValue);
             });
 
@@ -438,22 +567,8 @@ namespace QolCraftPlanetCrafter
             {
                 int current = Mathf.Clamp(getter(), minValue, maxValue);
                 slider.SetValueWithoutNotify(current);
-                UpdateLabel(current);
+                UpdateLabels(current);
             });
-        }
-
-        private static TMP_Text FindPrimaryLabel(GameObject row)
-        {
-            TMP_Text[] texts = row.GetComponentsInChildren<TMP_Text>(includeInactive: true);
-            for (int i = 0; i < texts.Length; i++)
-            {
-                if (texts[i] != null)
-                {
-                    return texts[i];
-                }
-            }
-
-            return null;
         }
 
         private static void StripLocalizationComponents(GameObject root)
@@ -476,8 +591,14 @@ namespace QolCraftPlanetCrafter
                     continue;
                 }
 
-                string ns = behaviour.GetType().Namespace ?? string.Empty;
-                if (ns.StartsWith("GameOptionsUtility", StringComparison.Ordinal))
+                Type type = behaviour.GetType();
+                string ns = type.Namespace ?? string.Empty;
+                // Strip GameOptionsUtility binders and any vanilla slider-value text helpers so
+                // vanilla listeners cannot overwrite our labels or mutate vanilla settings.
+                if (ns.StartsWith("GameOptionsUtility", StringComparison.Ordinal)
+                    || behaviour is UiSliderFloat
+                    || type.Name.IndexOf("SliderText", StringComparison.OrdinalIgnoreCase) >= 0
+                    || type.Name.IndexOf("ValueText", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     UnityEngine.Object.DestroyImmediate(behaviour);
                 }

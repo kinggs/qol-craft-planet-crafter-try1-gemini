@@ -28,13 +28,20 @@
   - Pure-logic NUnit suite (`make test` — 23 tests passing in ~26 ms, zero game DLLs, including `InputGuard` and `SessionStatusFormatter`)
   - `Release` build with `-warnaserror` (`make build`)
   - Package build & POSIX zip hygiene verification (`make package`)
-  - Proton boot & live solo in-game tests (Kenny, `v2.104` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
+  - Proton boot & live solo in-game tests (Kenny, `v2.104` → `v2.206` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
     - Verified `HideManagerGameObject = true` in `BepInEx.cfg` resolves the Unity 6 `BootScene` → `Intro` black-screen hang.
     - Verified pressing `G` in-world deposits matching backpack items into nearby lockers and reports full-locker feedback cleanly when a matching locker is full.
     - Verified pressing `G` **with Inventory (`Tab`) open** deposits cleanly and updates the open backpack grid (`0.1.0+b2.c202d17`).
     - Verified **typing mode** (Chat / locker rename) does not trigger `G`.
-    - UX finding from solo play: default `RequireLineOfSight = true` felt overly restrictive compared to vanilla `MachineAutoCrafter` (which uses `Physics.OverlapSphereNonAlloc` without wall raycasts) → flipped default to `RequireLineOfSight = false`.
-- **Pending (interactive / live playtests):**
-  - Native **Options → QoL** tab layout, live `STATUS` build/sync header, and live toggle/slider persistence in-game
-  - Solo/host checks: `[private]` locker exclusion (re-test), reach with `RequireLineOfSight = false`, consumable reserve (keep 1 per kind), `DebugLogging` scan-timing log output, and vanilla save/reload check
+    - Verified **consumable reserve** keeps 1 of each consumable kind and deposits extras (`0.1.0+b6.dc6bbf0`).
+    - Verified `Options → QoL` header rendered cleanly (`Build: 0.1.0+b6.dc6bbf0 (Game v2.206)` + `Sync: Solo / Host (max reach 10m, LOS OFF)`), **and caught two UI template bugs via visual inspection**:
+      1. `TMP_Dropdown` embeds a hidden `Toggle`, causing toggle rows to clone the Language dropdown (`"English"`). Fixed by rejecting dropdown ancestors and preferring `GameOptionsUtility.Toggle*` rows.
+      2. Vanilla slider rows have a second `TMP_Text` value readout that stayed at `"8"`. Fixed by updating both left title and right value labels.
+    - Diagnosed two playtest observations from `Standard-1.json` + screenshots:
+      1. Standing at `(744, 43, 606)`, all three Iron lockers were `11.2m–12.9m` away (just beyond `10m` reach, not blocked by LOS).
+      2. Naming a locker bare `private` (without brackets) missed `[private]`. Fixed `ContainerFilter.IsPrivateLabel` to match both `[private]` and whole-word `private`.
+- **Pending (interactive / live playtests on `QolTest-1` save clone):**
+  - Re-verify **Options → QoL-Craft** tab (real checkboxes, live slider value readouts, persistence)
+  - Re-verify bare `private` locker exclusion and reach adjustment via the Options sliders
+  - Vanilla save/reload check (`DOORSTOP_DISABLE=1`)
   - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race — deferred until a co-op session is available)

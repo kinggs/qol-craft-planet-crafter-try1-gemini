@@ -119,12 +119,20 @@ namespace QolCraftPlanetCrafter.Tests
         [Test]
         public void PrivateLockers_AreCompletelyExcluded()
         {
+            Assert.That(ContainerFilter.IsPrivateLabel("Kenny [private]"), Is.True);
+            Assert.That(ContainerFilter.IsPrivateLabel("private"), Is.True);
+            Assert.That(ContainerFilter.IsPrivateLabel("Private"), Is.True);
+            Assert.That(ContainerFilter.IsPrivateLabel("Kenny Private"), Is.True);
+            Assert.That(ContainerFilter.IsPrivateLabel("Iron (private)"), Is.True);
+            Assert.That(ContainerFilter.IsPrivateLabel("Deprived"), Is.False);
+            Assert.That(ContainerFilter.IsPrivateLabel("Iron"), Is.False);
+
             var backpack = new List<BackpackItemSnapshot>
             {
                 MakeItem(1, IronHash, "Iron")
             };
 
-            var privateLocker = new ContainerSnapshot(
+            var bracketPrivateLocker = new ContainerSnapshot(
                 inventoryId: 30,
                 worldObjectId: 300,
                 label: "Kenny [private]",
@@ -134,7 +142,20 @@ namespace QolCraftPlanetCrafter.Tests
                 distanceMeters: 2f,
                 itemGroupHashes: new[] { IronHash });
 
-            DepositPlanResult plan = DepositPlanner.Plan(backpack, new[] { privateLocker }, QuickDepositPolicy.Default);
+            var barePrivateLocker = new ContainerSnapshot(
+                inventoryId: 31,
+                worldObjectId: 301,
+                label: "private",
+                capacity: 20,
+                isPrivate: ContainerFilter.IsPrivateLabel("private"),
+                isBusyByOtherPlayer: false,
+                distanceMeters: 2f,
+                itemGroupHashes: new[] { IronHash });
+
+            DepositPlanResult plan = DepositPlanner.Plan(
+                backpack,
+                new[] { bracketPrivateLocker, barePrivateLocker },
+                QuickDepositPolicy.Default);
 
             Assert.That(plan.DepositedCount, Is.EqualTo(0));
             Assert.That(plan.BlockedByFull, Is.Empty);
