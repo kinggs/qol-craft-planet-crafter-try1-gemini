@@ -13,26 +13,39 @@ namespace QolCraftPlanetCrafter
     {
         public int ConstructedTotal { get; }
         public int InRangeCandidates { get; }
-        public int EligibleNonEmpty { get; }
+        public int EligibleStorageCount { get; }
+        public int EligibleProducerCount { get; }
 
-        public ContainerScanStats(int constructedTotal, int inRangeCandidates, int eligibleNonEmpty)
+        public ContainerScanStats(
+            int constructedTotal,
+            int inRangeCandidates,
+            int eligibleStorageCount,
+            int eligibleProducerCount)
         {
             ConstructedTotal = constructedTotal;
             InRangeCandidates = inRangeCandidates;
-            EligibleNonEmpty = eligibleNonEmpty;
+            EligibleStorageCount = eligibleStorageCount;
+            EligibleProducerCount = eligibleProducerCount;
         }
     }
 
     internal static class WorldContainerScanner
     {
+        private enum PrefabScanClass
+        {
+            Excluded = 0,
+            CommunalStorage = 1,
+            ProducerOutput = 2
+        }
+
         private const float ColliderBoundsMarginMeters = 3.0f;
 
         private static readonly FieldInfo WatchersField =
             AccessTools.Field(typeof(InventoriesHandler), "_clientInventoryWatchers");
 
-        // Prefab-level storage eligibility is invariant per Group.stableHashCode.
-        // Caching avoids 19 Unity GetComponentInChildren hierarchy walks per container on every deposit.
-        private static readonly Dictionary<int, bool> PrefabStorageEligibilityCache = new Dictionary<int, bool>();
+        // Prefab-level classification is invariant per Group.stableHashCode.
+        // Caching avoids repeated Unity GetComponentInChildren hierarchy walks on every trigger.
+        private static readonly Dictionary<int, PrefabScanClass> PrefabClassCache = new Dictionary<int, PrefabScanClass>();
 
         private static InventoriesHandler _cachedWatchersOwner;
         private static Dictionary<int, Dictionary<ulong, uint>> _cachedWatchersMap;
@@ -40,7 +53,7 @@ namespace QolCraftPlanetCrafter
 
         public static void ClearCaches()
         {
-            PrefabStorageEligibilityCache.Clear();
+            PrefabClassCache.Clear();
             _cachedWatchersOwner = null;
             _cachedWatchersMap = null;
         }
@@ -67,6 +80,7 @@ namespace QolCraftPlanetCrafter
                 Group group = wo.GetGroup();
                 bool isProtected = false;
                 ConsumableReserveKind consumableKind = ConsumableReserveKind.None;
+                int qualityScore = 0;
 
                 if (group is GroupItem groupItem)
                 {
@@ -76,6 +90,10 @@ namespace QolCraftPlanetCrafter
                     }
 
                     consumableKind = MapConsumableKind(groupItem.GetUsableType());
+                    if (consumableKind != ConsumableReserveKind.None)
+                    {
+                        qualityScore = groupItem.GetGroupValue();
+                    }
                 }
 
                 int hash = group.stableHashCode;
@@ -92,7 +110,8 @@ namespace QolCraftPlanetCrafter
                     displayName,
                     wo.GetIsLockedInInventory(),
                     isProtected,
-                    consumableKind));
+                    consumableKind,
+                    qualityScore));
             }
 
             return result;
@@ -104,9 +123,11 @@ namespace QolCraftPlanetCrafter
             float maxReachMeters,
             bool requireLineOfSight,
             string privateTag,
+            bool includeProducersForRestock,
+            bool captureConsumableItemsForRestock,
             out ContainerScanStats stats)
         {
-            var results = new List<ContainerSnapshot>(16);
+            var results = new List<ContainerSnapshot>(24);
             if (player == null || WorldObjectsHandler.Instance == null || InventoriesHandler.Instance == null)
             {
                 stats = default;
@@ -126,8 +147,12 @@ namespace QolCraftPlanetCrafter
 
             Dictionary<int, Dictionary<ulong, uint>> watchers = GetWatchersMap();
             HashSet<WorldObject> constructed = WorldObjectsHandler.Instance.GetConstructedWorldObjects();
+            var groupNameCache = captureConsumableItemsForRestock ? new Dictionary<int, string>(16) : null;
+
             int constructedTotal = constructed.Count;
             int inRangeCandidates = 0;
+            int eligibleStorageCount = 0;
+            int eligibleProducerCount = 0;
 
             foreach (WorldObject wo in constructed)
             {
@@ -154,13 +179,7 @@ namespace QolCraftPlanetCrafter
                 Inventory inv = InventoriesHandler.Instance.GetInventoryById(wo.GetLinkedInventoryId());
                 if (inv == null || inv.IsEmpty())
                 {
-                    // Quick Deposit only stacks into lockers already holding a matching item;
-                    // empty lockers can never match and do not need snapshots or raycasts.
-                    continue;
-                }
-
-                if (inv.GetAuthorizedGroups() != null && inv.GetAuthorizedGroups().Count > 0)
-                {
+                    // Empty lockers can neither match Quick Deposit nor supply Restock.
                     continue;
                 }
 
@@ -170,7 +189,20 @@ namespace QolCraftPlanetCrafter
                     continue;
                 }
 
-                if (!IsCommunalStoragePrefab(wo, go))
+                PrefabScanClass scanClass = ClassifyPrefab(wo, go);
+                if (scanClass == PrefabScanClass.Excluded)
+                {
+                    continue;
+                }
+
+                if (scanClass == PrefabScanClass.ProducerOutput && !includeProducersForRestock)
+                {
+                    continue;
+                }
+
+                if (scanClass == PrefabScanClass.CommunalStorage
+                    && inv.GetAuthorizedGroups() != null
+                    && inv.GetAuthorizedGroups().Count > 0)
                 {
                     continue;
                 }
@@ -214,14 +246,67 @@ namespace QolCraftPlanetCrafter
                 bool isBusyByOther = IsWatchedByAnotherClient(watchers, inv.GetId(), requesterClientId);
 
                 ReadOnlyCollection<WorldObject> inside = inv.GetInsideWorldObjects();
-                var hashes = new List<int>(inside.Count);
+                List<int> hashes = scanClass == PrefabScanClass.CommunalStorage
+                    ? new List<int>(inside.Count)
+                    : null;
+                List<ContainerItemSnapshot> pullableItems = null;
+
                 for (int i = 0; i < inside.Count; i++)
                 {
                     WorldObject item = inside[i];
-                    if (item != null && item.GetGroup() != null)
+                    if (item == null || item.GetGroup() == null)
                     {
-                        hashes.Add(item.GetGroup().stableHashCode);
+                        continue;
                     }
+
+                    Group group = item.GetGroup();
+                    int hash = group.stableHashCode;
+                    hashes?.Add(hash);
+
+                    if (captureConsumableItemsForRestock && group is GroupItem groupItem)
+                    {
+                        ConsumableReserveKind kind = MapConsumableKind(groupItem.GetUsableType());
+                        if (kind != ConsumableReserveKind.None)
+                        {
+                            if (!groupNameCache.TryGetValue(hash, out string displayName))
+                            {
+                                displayName = SafeGroupName(group);
+                                groupNameCache[hash] = displayName;
+                            }
+
+                            if (pullableItems == null)
+                            {
+                                pullableItems = new List<ContainerItemSnapshot>(4);
+                            }
+
+                            pullableItems.Add(new ContainerItemSnapshot(
+                                item.GetId(),
+                                hash,
+                                displayName,
+                                item.GetIsLockedInInventory(),
+                                kind,
+                                groupItem.GetGroupValue()));
+                        }
+                    }
+                }
+
+                // Skip ProducerOutput machines that contain no pullable consumables (e.g., Ore Extractors holding Iron).
+                if (scanClass == PrefabScanClass.ProducerOutput && (pullableItems == null || pullableItems.Count == 0))
+                {
+                    continue;
+                }
+
+                ContainerRole role = scanClass == PrefabScanClass.ProducerOutput
+                    ? ContainerRole.ProducerOutput
+                    : ContainerRole.CommunalStorage;
+
+                if (role == ContainerRole.ProducerOutput)
+                {
+                    eligibleProducerCount++;
+                }
+                else
+                {
+                    eligibleStorageCount++;
                 }
 
                 results.Add(new ContainerSnapshot(
@@ -232,51 +317,46 @@ namespace QolCraftPlanetCrafter
                     isPrivate,
                     isBusyByOther,
                     Mathf.Sqrt(distSq),
-                    hashes));
+                    hashes,
+                    role,
+                    pullableItems));
             }
 
-            stats = new ContainerScanStats(constructedTotal, inRangeCandidates, results.Count);
+            stats = new ContainerScanStats(constructedTotal, inRangeCandidates, eligibleStorageCount, eligibleProducerCount);
             return results;
         }
 
-        private static bool IsCommunalStoragePrefab(WorldObject wo, GameObject go)
+        private static PrefabScanClass ClassifyPrefab(WorldObject wo, GameObject go)
         {
             Group group = wo.GetGroup();
             if (!(group is GroupConstructible))
             {
-                return false;
+                return PrefabScanClass.Excluded;
             }
 
             int groupHash = group.stableHashCode;
-            if (PrefabStorageEligibilityCache.TryGetValue(groupHash, out bool cached))
+            if (PrefabClassCache.TryGetValue(groupHash, out PrefabScanClass cached))
             {
                 return cached;
             }
 
-            bool eligible = InspectPrefabStorageEligibility(go);
-            PrefabStorageEligibilityCache[groupHash] = eligible;
-            return eligible;
+            PrefabScanClass classified = InspectPrefabClass(go);
+            PrefabClassCache[groupHash] = classified;
+            return classified;
         }
 
-        private static bool InspectPrefabStorageEligibility(GameObject go)
+        private static PrefabScanClass InspectPrefabClass(GameObject go)
         {
-            ActionOpenable openable = go.GetComponentInChildren<ActionOpenable>(includeInactive: true);
-            if (openable == null || openable.notAContainer || openable.uiType != DataConfig.UiType.Container)
-            {
-                return false;
-            }
-
-            // Strictly exclude machines, hazardous/shredder inventories, locked inventories,
-            // death crates, scene loot, vehicles, and generator/multiplier slots.
+            // Strictly exclude hazardous/shredder inventories, locked inventories, death crates,
+            // scene loot, vehicles, growers (primary inventory holds the seed!), converters
+            // (holds active recipe ingredients), and optimizer/multiplier slots (holds fuses).
             if (HasComponentInHierarchy<InventoryFromScene>(go)
                 || HasComponentInHierarchy<InventoryLockContent>(go)
                 || HasComponentInHierarchy<InventoryDestroyWhenEmpty>(go)
                 || HasComponentInHierarchy<MachineDestructInventoryIfFull>(go)
                 || HasComponentInHierarchy<ActionDestroyInventory>(go)
-                || HasComponentInHierarchy<MachineGenerator>(go)
                 || HasComponentInHierarchy<MachineGrowerBase>(go)
                 || HasComponentInHierarchy<MachineConvertRecipe>(go)
-                || HasComponentInHierarchy<MachineAutoCrafter>(go)
                 || HasComponentInHierarchy<MachineDroneStation>(go)
                 || HasComponentInHierarchy<MachineRocketBackAndForth>(go)
                 || HasComponentInHierarchy<MachineOptimizer>(go)
@@ -286,16 +366,32 @@ namespace QolCraftPlanetCrafter
                 || HasComponentInHierarchy<ActionTakeControl>(go)
                 || HasComponentInHierarchy<VehicleEquipment>(go))
             {
-                return false;
+                return PrefabScanClass.Excluded;
+            }
+
+            // Verified output-only producer machines:
+            // - MachineGenerator (Water Collectors, Atmospheric Water Collector, Gas/Ore Extractors, Beehives)
+            // - MachineAutoCrafter (Auto-Crafter output buffer)
+            // Never push into these; safe for Restock pulls!
+            if (HasComponentInHierarchy<MachineGenerator>(go)
+                || HasComponentInHierarchy<MachineAutoCrafter>(go))
+            {
+                return PrefabScanClass.ProducerOutput;
+            }
+
+            ActionOpenable openable = go.GetComponentInChildren<ActionOpenable>(includeInactive: true);
+            if (openable == null || openable.notAContainer || openable.uiType != DataConfig.UiType.Container)
+            {
+                return PrefabScanClass.Excluded;
             }
 
             InventoryAuthorizedGroups auth = go.GetComponentInChildren<InventoryAuthorizedGroups>(includeInactive: true);
             if (auth != null && auth.GetAuthorizedGroups() != null && auth.GetAuthorizedGroups().Count > 0)
             {
-                return false;
+                return PrefabScanClass.Excluded;
             }
 
-            return true;
+            return PrefabScanClass.CommunalStorage;
         }
 
         private static bool HasComponentInHierarchy<T>(GameObject go) where T : Component
@@ -344,8 +440,6 @@ namespace QolCraftPlanetCrafter
                 return true;
             }
 
-            // Allow touching another adjacent locker/crate collider right along the ray if the
-            // player is standing next to a row of lockers, while still blocking on walls/floors/terrain.
             if (hit.transform.GetComponentInParent<ActionOpenable>() != null)
             {
                 return true;

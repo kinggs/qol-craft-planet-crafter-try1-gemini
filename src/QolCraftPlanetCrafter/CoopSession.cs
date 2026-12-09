@@ -214,7 +214,14 @@ namespace QolCraftPlanetCrafter
 
             float reach = DepositPlanner.ResolveEffectiveReach(ClientState.HostPolicy, options.RequestedReachMeters);
             byte[] payload = ProtocolCodec.EncodeRequest(
-                new QuickDepositRequestMessage(opId, reach, options.KeepPerConsumableKind));
+                new QuickDepositRequestMessage(
+                    opId,
+                    reach,
+                    options.KeepPerConsumableKind,
+                    options.RestockEnabled,
+                    options.PullFromProducers,
+                    options.ConsumableTargets,
+                    options.LockedWorldObjectIds));
 
             SendNamedPayload(MsgQuickDepositReq, NetworkManager.ServerClientId, payload);
         }
@@ -293,7 +300,7 @@ namespace QolCraftPlanetCrafter
                 senderClientId,
                 request.OperationId,
                 policy,
-                new QuickDepositRequestOptions(request.RequestedReachMeters, request.KeepPerConsumableKind),
+                request.ToRequestOptions(),
                 privateTag);
 
             HostRegistry.RecordResponse(senderClientId, response);
@@ -360,7 +367,11 @@ namespace QolCraftPlanetCrafter
                 response.BlockedByFull,
                 response.BlockedByBusy,
                 response.UnmatchedCount,
-                response.ProtectedCount);
+                response.ProtectedCount,
+                response.RestockedCount,
+                response.RestockedItems,
+                response.Shortfalls,
+                response.BackpackFullForRestockCount);
 
             Plugin.Log.LogInfo($"[QuickDeposit] Guest op={response.OperationId}: {summary}");
             QuickDepositController.ShowToast(summary);

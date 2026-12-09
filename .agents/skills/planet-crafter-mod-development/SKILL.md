@@ -15,16 +15,25 @@ All findings below were verified by direct assembly inspection and Proton boot o
 - **Batched replication:** Call private `InventoriesHandler.DirtyInventory(int inventoryId, ulong clientEditing, bool ignoreEditingClient)` with `ignoreEditingClient: true` **once** per modified inventory after a batch mutation. This sends a single native `DirtyInventoryClientRpc` snapshot to every watcher (including the requesting guest's backpack).
 - **Multi-planet filtering:** Always check `WorldObject.GetPlanetHash()` against `Managers.GetManager<PlanetLoader>().GetCurrentPlanetData().GetPlanetHash()` so storage on other planets/moons is never matched.
 
-## Container Safety Filters
+## Container Safety Filters & Asymmetric Pull Roles
 
-Do **not** treat every `WorldObject` with `HasLinkedInventory()` as a storage locker. Explicitly exclude:
-- `ActionOpenable.notAContainer == true` or `uiType != DataConfig.UiType.Container`
-- `MachineDestructInventoryIfFull` / `ActionDestroyInventory` (Shredder destroys items when full!)
-- `InventoryLockContent` (locks inserted items)
-- `InventoryDestroyWhenEmpty` (death crate)
-- `InventoryFromScene` (world/wreck loot)
-- `InventoryAuthorizedGroups` / non-empty `Inventory.GetAuthorizedGroups()`
-- Any `Machine*`, `WorldUnitGenerationViaInventory`, `WorldUnitMultiplierViaInventory`, `ActionTakeControl`, or `VehicleEquipment` component
+Do **not** treat every `WorldObject` with `HasLinkedInventory()` as a storage locker. Classify prefabs cleanly by `Group.stableHashCode`:
+- **Communal Storage (Push + Pull):** `ActionOpenable` with `!notAContainer && uiType == DataConfig.UiType.Container`, no restricted `InventoryAuthorizedGroups`, and none of the machine/hazard components below.
+- **Safe Output-Only Producers (Pull-Only — NEVER push into!):**
+  - `MachineGenerator` (Water Collectors `WaterCollector1/2`, Gas/Ore Extractors, Beehives) — spawns output items directly into primary `_inventory`.
+  - `MachineAutoCrafter` — writes crafted output directly into `_autoCrafterInventory`.
+- **Always Excluded (neither Push nor Pull):**
+  - `MachineGrowerBase` / `MachineGrowerVegetationHarvestable` (Food Growers, Vegetubes, Farms) — primary `_inventory` holds the **seed**; secondary `_secondInventory` holds growing plants requiring `OnVegetableGrabed` / `CreateNewGrowable()` to regrow.
+  - `MachineConvertRecipe` (DNA Manipulator / Incubator — holds active recipe inputs)
+  - `MachineDestructInventoryIfFull` / `ActionDestroyInventory` (Shredder destroys items when full!)
+  - `InventoryLockContent`, `InventoryDestroyWhenEmpty` (death crate), `InventoryFromScene` (world/wreck loot)
+  - `MachineOptimizer`, `MachineDisintegrator`, `WorldUnitGenerationViaInventory`, `WorldUnitMultiplierViaInventory`, `ActionTakeControl`, `VehicleEquipment`
+
+## Quality Hierarchy & `Alt+Click` Locking
+
+- **Consumable quality:** `GroupItem.GetUsableType()` (`Drinkable`, `Breathable`, `Eatable`, `Purify`) + `GroupItem.GetGroupValue()` gives the exact numeric restore value for descending quality ranking without hardcoding item IDs.
+- **Options tab template gotcha:** Unity's `TMP_Dropdown` embeds a hidden `Toggle` inside its Template/Item prefab; when cloning a toggle row from `OptionsPanel.tabsContent`, reject any `Toggle` with a `TMP_Dropdown`/`Dropdown` ancestor and prefer `GameOptionsUtility.Toggle*` rows. Slider rows contain two `TMP_Text` components (title + value) and a `UiSliderFloat` helper that must be stripped.
+- **Backpack `Alt+Click` locking:** Prefix `InventoryDisplayer.OnImageClicked` (check `Keyboard.current.leftAltKey.isPressed || rightAltKey.isPressed` + `PointerEventData.InputButton.Left` + local backpack check) and Postfix `InventoryBlock.SetDisplay` to activate `lockedImage` (with full-brightness `groupImage` + gold tint) without dimming or disabling the slot. Persist `WorldObject.GetId()` in a local sidecar outside game saves.
 
 ## Input & UI Hygiene
 

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using QolCraftPlanetCrafter.Logic;
 using SpaceCraft;
 using TMPro;
@@ -116,6 +118,31 @@ namespace QolCraftPlanetCrafter
             return legacyInput != null && legacyInput.isFocused;
         }
 
+        private static void PruneLocalBackpackLocks()
+        {
+            PlayersManager playersManager = Managers.GetManager<PlayersManager>();
+            PlayerMainController activePlayer = playersManager != null ? playersManager.GetActivePlayerController() : null;
+            Inventory backpack = activePlayer != null && activePlayer.GetPlayerBackpack() != null
+                ? activePlayer.GetPlayerBackpack().GetInventory()
+                : null;
+            if (backpack == null)
+            {
+                return;
+            }
+
+            ReadOnlyCollection<WorldObject> items = backpack.GetInsideWorldObjects();
+            var ids = new List<int>(items.Count);
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i] != null)
+                {
+                    ids.Add(items[i].GetId());
+                }
+            }
+
+            ItemLockStore.PruneToBackpack(ids);
+        }
+
         private void TriggerQuickDeposit()
         {
             NetworkManager nm = NetworkManager.Singleton;
@@ -124,7 +151,8 @@ namespace QolCraftPlanetCrafter
                 return;
             }
 
-            QuickDepositRequestOptions options = Plugin.Settings.BuildLocalRequestOptions();
+            PruneLocalBackpackLocks();
+            QuickDepositRequestOptions options = Plugin.Settings.BuildLocalRequestOptions(ItemLockStore.SnapshotSorted());
 
             if (nm.IsServer)
             {
@@ -143,7 +171,11 @@ namespace QolCraftPlanetCrafter
                     response.BlockedByFull,
                     response.BlockedByBusy,
                     response.UnmatchedCount,
-                    response.ProtectedCount);
+                    response.ProtectedCount,
+                    response.RestockedCount,
+                    response.RestockedItems,
+                    response.Shortfalls,
+                    response.BackpackFullForRestockCount);
 
                 ShowToast(summary);
                 Plugin.Log.LogInfo($"[QuickDeposit] {summary}");

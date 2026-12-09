@@ -109,24 +109,26 @@ namespace QolCraftPlanetCrafter
                 qolButton.onClick.AddListener(() => panel.OnClickTab(newTabIndex));
             }
 
-            // 2. Clone a vanilla tab content container to inherit exact panel geometry.
-            GameObject templateContent = panel.tabsContent[0];
+            // 2. Clone a scrollable vanilla tab content container if available, otherwise wrap in a ScrollRect.
+            GameObject templateContent = FindPreferredContentTemplate(panel.tabsContent);
             GameObject qolContentGo = UnityEngine.Object.Instantiate(templateContent, templateContent.transform.parent);
             qolContentGo.name = "TabContent_QolCraft";
             qolContentGo.SetActive(false);
 
-            Transform listParent = ResolveListParent(qolContentGo);
+            Transform listParent = EnsureScrollableListParent(qolContentGo);
             ClearChildren(listParent);
             EnsureVerticalLayout(listParent.gameObject);
 
             QolOptionsTabController controller = qolContentGo.AddComponent<QolOptionsTabController>();
 
-            // 3. Top STATUS block (build stamp, game version, live co-op sync/match state, hotkey & private tag).
+            // 3. Top STATUS block (build stamp, game version, live co-op sync/match state, hotkey & lock hint).
             TMP_Text statusText = CreateStatusHeader(listParent, nativeFont, nativeTextColor);
             controller.Initialize(statusText);
 
             // 4. Live config controls cloned from real vanilla Toggle / Slider rows (never TMP_Dropdown!).
             ModConfig cfg = Plugin.Settings;
+            int minReach = Mathf.RoundToInt(QuickDepositPolicy.MinAllowedReachMeters);
+            int maxReach = Mathf.RoundToInt(QuickDepositPolicy.MaxAllowedReachMeters);
 
             if (templateToggleRow != null)
             {
@@ -134,13 +136,37 @@ namespace QolCraftPlanetCrafter
                     listParent,
                     templateToggleRow,
                     controller,
-                    "Quick Deposit Enabled",
+                    "Quick Deposit & Restock Enabled",
                     () => cfg.Enabled.Value,
                     v =>
                     {
                         cfg.Enabled.Value = v;
                         cfg.Save();
                         controller.RefreshAll();
+                    });
+
+                AddToggleRow(
+                    listParent,
+                    templateToggleRow,
+                    controller,
+                    "Auto-Restock Consumables",
+                    () => cfg.RestockEnabled.Value,
+                    v =>
+                    {
+                        cfg.RestockEnabled.Value = v;
+                        cfg.Save();
+                    });
+
+                AddToggleRow(
+                    listParent,
+                    templateToggleRow,
+                    controller,
+                    "Pull From Producers (Water / Auto-Crafter)",
+                    () => cfg.PullFromProducers.Value,
+                    v =>
+                    {
+                        cfg.PullFromProducers.Value = v;
+                        cfg.Save();
                     });
             }
 
@@ -152,8 +178,8 @@ namespace QolCraftPlanetCrafter
                     controller,
                     "Personal Reach",
                     "m",
-                    1,
-                    50,
+                    minReach,
+                    maxReach,
                     () => Mathf.RoundToInt(cfg.PersonalReachMeters.Value),
                     v =>
                     {
@@ -165,14 +191,59 @@ namespace QolCraftPlanetCrafter
                     listParent,
                     templateSliderRow,
                     controller,
-                    "Keep Per Consumable Kind",
+                    "Target Water Stock",
                     string.Empty,
                     0,
                     10,
-                    () => cfg.KeepPerConsumableKind.Value,
+                    () => cfg.TargetWaterStock.Value,
                     v =>
                     {
-                        cfg.KeepPerConsumableKind.Value = v;
+                        cfg.TargetWaterStock.Value = v;
+                        cfg.Save();
+                    });
+
+                AddIntSliderRow(
+                    listParent,
+                    templateSliderRow,
+                    controller,
+                    "Target Oxygen Stock",
+                    string.Empty,
+                    0,
+                    10,
+                    () => cfg.TargetOxygenStock.Value,
+                    v =>
+                    {
+                        cfg.TargetOxygenStock.Value = v;
+                        cfg.Save();
+                    });
+
+                AddIntSliderRow(
+                    listParent,
+                    templateSliderRow,
+                    controller,
+                    "Target Food Stock (Best Quality First)",
+                    string.Empty,
+                    0,
+                    10,
+                    () => cfg.TargetFoodStock.Value,
+                    v =>
+                    {
+                        cfg.TargetFoodStock.Value = v;
+                        cfg.Save();
+                    });
+
+                AddIntSliderRow(
+                    listParent,
+                    templateSliderRow,
+                    controller,
+                    "Target Purify Stock",
+                    string.Empty,
+                    0,
+                    10,
+                    () => cfg.TargetPurifyStock.Value,
+                    v =>
+                    {
+                        cfg.TargetPurifyStock.Value = v;
                         cfg.Save();
                     });
 
@@ -182,8 +253,8 @@ namespace QolCraftPlanetCrafter
                     controller,
                     "Host Max Reach",
                     "m",
-                    1,
-                    50,
+                    minReach,
+                    maxReach,
                     () => Mathf.RoundToInt(cfg.HostMaxReachMeters.Value),
                     v =>
                     {
@@ -239,24 +310,78 @@ namespace QolCraftPlanetCrafter
 
             Plugin.Log.LogInfo(
                 $"[OptionsTab] Native QoL-Craft Options tab injected (tabIndex={newTabIndex}, "
-                + $"toggleTemplate={templateToggleRow?.name ?? "none"}, sliderTemplate={templateSliderRow?.name ?? "none"}).");
+                + $"contentTemplate={templateContent?.name ?? "none"}, toggleTemplate={templateToggleRow?.name ?? "none"}, "
+                + $"sliderTemplate={templateSliderRow?.name ?? "none"}).");
         }
 
-        private static Transform ResolveListParent(GameObject tabContent)
+        private static GameObject FindPreferredContentTemplate(List<GameObject> tabsContent)
         {
-            ScrollRect scroll = tabContent.GetComponentInChildren<ScrollRect>(includeInactive: true);
-            if (scroll != null && scroll.content != null)
+            for (int i = 0; i < tabsContent.Count; i++)
             {
-                return scroll.content;
+                GameObject tab = tabsContent[i];
+                if (tab != null && tab.GetComponentInChildren<ScrollRect>(includeInactive: true) != null)
+                {
+                    return tab;
+                }
             }
 
-            VerticalLayoutGroup vlg = tabContent.GetComponentInChildren<VerticalLayoutGroup>(includeInactive: true);
-            if (vlg != null)
+            return tabsContent[0];
+        }
+
+        private static Transform EnsureScrollableListParent(GameObject tabContent)
+        {
+            ScrollRect existingScroll = tabContent.GetComponentInChildren<ScrollRect>(includeInactive: true);
+            if (existingScroll != null && existingScroll.content != null)
             {
-                return vlg.transform;
+                existingScroll.scrollSensitivity = 35f;
+                return existingScroll.content;
             }
 
-            return tabContent.transform;
+            VerticalLayoutGroup existingVlg = tabContent.GetComponentInChildren<VerticalLayoutGroup>(includeInactive: true);
+            Transform hostTransform = existingVlg != null ? existingVlg.transform : tabContent.transform;
+            if (existingVlg != null)
+            {
+                UnityEngine.Object.DestroyImmediate(existingVlg);
+            }
+
+            ClearChildren(hostTransform);
+
+            var viewportGo = new GameObject("QolScrollViewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
+            viewportGo.transform.SetParent(hostTransform, worldPositionStays: false);
+            RectTransform viewportRect = viewportGo.GetComponent<RectTransform>();
+            viewportRect.anchorMin = Vector2.zero;
+            viewportRect.anchorMax = Vector2.one;
+            viewportRect.offsetMin = Vector2.zero;
+            viewportRect.offsetMax = Vector2.zero;
+            viewportGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
+
+            var contentGo = new GameObject("QolScrollContent", typeof(RectTransform), typeof(ContentSizeFitter));
+            contentGo.transform.SetParent(viewportGo.transform, worldPositionStays: false);
+            RectTransform contentRect = contentGo.GetComponent<RectTransform>();
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.offsetMin = Vector2.zero;
+            contentRect.offsetMax = Vector2.zero;
+
+            ContentSizeFitter fitter = contentGo.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            ScrollRect scroll = hostTransform.gameObject.GetComponent<ScrollRect>();
+            if (scroll == null)
+            {
+                scroll = hostTransform.gameObject.AddComponent<ScrollRect>();
+            }
+
+            scroll.viewport = viewportRect;
+            scroll.content = contentRect;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 35f;
+
+            return contentGo.transform;
         }
 
         private static void ClearChildren(Transform parent)
@@ -273,8 +398,8 @@ namespace QolCraftPlanetCrafter
             if (vlg == null)
             {
                 vlg = container.AddComponent<VerticalLayoutGroup>();
-                vlg.spacing = 10f;
-                vlg.padding = new RectOffset(16, 16, 12, 12);
+                vlg.spacing = 8f;
+                vlg.padding = new RectOffset(16, 16, 10, 12);
                 vlg.childAlignment = TextAnchor.UpperLeft;
                 vlg.childControlWidth = true;
                 vlg.childControlHeight = false;
@@ -292,8 +417,8 @@ namespace QolCraftPlanetCrafter
             bg.color = new Color(0f, 0f, 0f, 0.35f);
 
             LayoutElement layout = headerGo.GetComponent<LayoutElement>();
-            layout.minHeight = 96f;
-            layout.preferredHeight = 104f;
+            layout.minHeight = 90f;
+            layout.preferredHeight = 96f;
 
             var textGo = new GameObject("StatusText", typeof(RectTransform));
             textGo.transform.SetParent(headerGo.transform, worldPositionStays: false);
@@ -301,8 +426,8 @@ namespace QolCraftPlanetCrafter
             RectTransform textRect = textGo.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
             textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(14f, 8f);
-            textRect.offsetMax = new Vector2(-14f, -8f);
+            textRect.offsetMin = new Vector2(14f, 6f);
+            textRect.offsetMax = new Vector2(-14f, -6f);
 
             TextMeshProUGUI tmp = textGo.AddComponent<TextMeshProUGUI>();
             if (font != null)

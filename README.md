@@ -3,21 +3,23 @@
 > [!NOTE]
 > **This repository is Attempt #1 (an experimental dry run)** built with Google Antigravity (Gemini) against [`kinggs/qol-craft`](https://github.com/kinggs/qol-craft) (`27f6a8f7b1859576ae07e2787069653e80ce703e`) to stress-test the `qol-craft` engineering playbook and harvest learnings for future runs across multiple coding agents.
 >
-> It is **playable** (Milestone 1 Quick Deposit, solo-verified on game `v2.104` / Build `26411416`), but it is **not** the final canonical `qol-craft-planet-crafter` release — that repo name is intentionally kept free for later iterations.
+> It is **playable** (Milestone 1 Quick Deposit + Bidirectional Target-Stock Restock + `Alt+Click` Item Locking, solo-verified through game `v2.206`), but it is **not** the final canonical `qol-craft-planet-crafter` release — that repo name is intentionally kept free for later iterations.
 
 A clean, co-op-first **Tier 1 Vanilla+** quality-of-life BepInEx 5 mod for *The Planet Crafter* built using the [`qol-craft`](https://github.com/kinggs/qol-craft) engineering playbook.
 
-## Milestone 1: Quick Deposit (`STO-4` + `STO-6`)
+## Features: Bidirectional Quick Deposit, Target-Stock Restock & Item Locking
 
-Return from a loot run and press **`G`** (configurable) to deposit matching backpack items into accessible communal lockers within reach:
+Return from a loot run and press **`G`** (configurable) to run a single atomic, server-authoritative logistics pass within reach:
 
-- **Strict matching:** Only deposits into player-built communal storage lockers/crates that already contain at least one of the same item. Never pollutes empty lockers, machines, shredders, growers, death crates, vehicles, or world wreck crates.
-- **Smart protection:** Leaves vanilla-locked items and non-destroyable items untouched, and keeps **1 of each consumable type** (water, oxygen, food, purification — configurable) in your backpack while depositing extras.
-- **Co-op hygiene (`[private]`):** Add `[private]` anywhere in a locker's in-game label to exclude it from communal Quick Deposit (zero custom save data).
-- **Vanilla reach (optional line-of-sight):** Enforces host-configured max reach (default **10m**) on the current planet. Line-of-sight wall blocking defaults to **off** (matching vanilla Auto-Crafter sphere reach) and can be toggled on via `HostPolicy.RequireLineOfSight`.
-- **Actionable feedback:** Reports deposited units and destination lockers via the native HUD feed, distinguishing remaining items blocked by **full lockers**, **busy lockers** (currently open by another player), or **no matching locker**.
-- **Server-authoritative co-op & vanilla-peer safe:** Uses *The Planet Crafter*'s server-authoritative inventory ownership to debit backpacks and credit lockers atomically on the host, then replicates via batched native `DirtyInventoryClientRpc`. Host never sends custom messages to unmodded peers.
-- **100% vanilla save compatible:** Zero custom save data. Removing the mod leaves worlds completely loadable in vanilla.
+- **Phase 1 — Quick Deposit (Push Extras, `STO-4`):** Deposits matching backpack items into player-built communal storage lockers that already contain the same item. Never pushes into empty lockers, output machines, shredders, growers, death crates, vehicles, or world wreck crates.
+- **Phase 2 — Bidirectional Target-Stock Restock (Pull Shortfalls):** Tops up your backpack to configurable per-category targets (**Water**, **Oxygen**, **Food**, **Purify** — default `1 / 1 / 1 / 0`) from nearby communal lockers **and** safe output-only producer machines (**Water Collectors**, **Auto-Crafters**, **Extractors**, **Beehives**). Slots freed in Phase 1 are immediately usable for Phase 2 restock.
+- **Quality Hierarchy:** Uses *The Planet Crafter*'s native item restore value (`GroupItem.GetGroupValue()`) so the **highest-quality consumables** (e.g., High Quality Food > Beans > Squash > Eggplant) are kept and restocked first, while lower-quality extras are deposited first. Within the same quality tier, output producers are drained before storage lockers so Water Collectors and Auto-Crafters keep running.
+- **`Alt+Click` Item Locking (`INV-2`):** Hold **`Alt` + Left-Click** any backpack item to pin/lock it with a crisp gold lock badge. Locked items remain 100% usable/eatable, are never deposited, count toward consumable stock targets, and persist in a local sidecar (`BepInEx/config/...locks.txt`) with **zero custom save data**.
+- **Co-op Hygiene (`[private]` / `private`, `STO-6`):** Include `[private]` or whole-word `private` anywhere in a locker label to exclude it from both Quick Deposit and Restock.
+- **Base-Scale Reach (optional line-of-sight):** Default reach is **20m** (matching vanilla Auto-Crafter sphere reach) and configurable from **1m to 100m** in **Options → QoL-Craft**. Line-of-sight wall blocking defaults to **off** and can be toggled on via `HostPolicy.RequireLineOfSight`.
+- **Actionable Feedback:** Reports deposited items, restocked items, full/busy lockers, and low-stock shortfalls via the native HUD feed.
+- **Server-Authoritative Co-op & Vanilla-Peer Safe:** Executes deposits and restocks atomically on the host, batches native `DirtyInventoryClientRpc` once per touched inventory, and never sends custom messages to unmodded peers.
+- **100% Vanilla Save Compatible:** Zero custom save data. Removing the mod leaves worlds completely loadable in vanilla.
 
 ## Install & Run
 
@@ -44,16 +46,17 @@ make install
 
 ### 3. Use In-Game
 1. Load a solo or hosted co-op save.
-2. Stand near one or more storage lockers/crates already holding items you carry (within 10m, unobstructed by walls).
+2. Stand near your storage lockers / Water Collectors / Auto-Crafters (default **20m** reach, configurable up to **100m**).
 3. Press **`G`** — works both in normal gameplay and while your Inventory (`Tab`) or a locker (`Container`) window is open (still blocked in Chat, locker rename, Pause, Options, and other menus).
-4. Watch the native HUD notification confirm deposited count, destination lockers, and any full/busy leftovers.
+4. Hold **`Alt` + Left-Click** any backpack item to lock/unlock it from Quick Deposit (gold lock badge).
+5. Watch the native HUD notification confirm deposited count, restocked consumables, and any full/busy/low-stock status.
 
 ### 4. Configure
-Open **Options → QoL** in-game (from either the Main Menu or Pause menu) to view live **Build & Co-op Sync status** and toggle/adjust Quick Deposit settings live — or edit:
+Open **Options → QoL-Craft** in-game (from either the Main Menu or Pause menu) to view live **Build & Co-op Sync status** and toggle/adjust reach, restock, producer pulling, and per-category consumable stock targets live — or edit:
 ```text
 <The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg
 ```
-Key settings: `Hotkey` (`G`), `KeepPerConsumableKind` (`1`), `PersonalReachMeters` (`10`), `HostPolicy.MaxReachMeters` (`10`), `HostPolicy.RequireLineOfSight` (`false`), `HostPolicy.PrivateLockerTag` (`[private]`).
+Key settings: `Hotkey` (`G`), `PersonalReachMeters` (`20`, `1–100`), `HostPolicy.MaxReachMeters` (`20`, `1–100`), `Logistics.RestockEnabled` (`true`), `Logistics.PullFromProducers` (`true`), `TargetWaterStock` (`1`), `TargetOxygenStock` (`1`), `TargetFoodStock` (`1`), `TargetPurifyStock` (`0`), `HostPolicy.RequireLineOfSight` (`false`), `HostPolicy.PrivateLockerTag` (`[private]`).
 
 ### 5. Remove
 Delete the plugin folder:

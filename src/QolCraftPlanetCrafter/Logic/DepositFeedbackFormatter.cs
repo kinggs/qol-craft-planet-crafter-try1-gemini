@@ -12,21 +12,52 @@ namespace QolCraftPlanetCrafter.Logic
             IReadOnlyList<ItemBlockCount> blockedByFull,
             IReadOnlyList<ItemBlockCount> blockedByBusy,
             int unmatchedCount,
-            int protectedCount)
+            int protectedCount,
+            int restockedCount = 0,
+            IReadOnlyList<ItemBlockCount> restockedItems = null,
+            IReadOnlyList<ItemBlockCount> shortfalls = null,
+            int backpackFullForRestockCount = 0)
         {
             IReadOnlyList<ItemBlockCount> fullList = blockedByFull ?? Array.Empty<ItemBlockCount>();
             IReadOnlyList<ItemBlockCount> busyList = blockedByBusy ?? Array.Empty<ItemBlockCount>();
+            IReadOnlyList<ItemBlockCount> restockedList = restockedItems ?? Array.Empty<ItemBlockCount>();
+            IReadOnlyList<ItemBlockCount> shortfallList = shortfalls ?? Array.Empty<ItemBlockCount>();
 
-            if (depositedCount > 0)
+            if (depositedCount > 0 || restockedCount > 0)
             {
                 var sb = new StringBuilder();
-                sb.Append("Deposited ");
-                sb.Append(depositedCount);
-                sb.Append(depositedCount == 1 ? " item into " : " items into ");
-                sb.Append(destinationCount);
-                sb.Append(destinationCount == 1 ? " locker" : " lockers");
+                if (depositedCount > 0)
+                {
+                    sb.Append("Deposited ");
+                    sb.Append(depositedCount);
+                    sb.Append(depositedCount == 1 ? " item into " : " items into ");
+                    sb.Append(destinationCount);
+                    sb.Append(destinationCount == 1 ? " locker" : " lockers");
+                }
 
-                string remainder = FormatRemainderSuffix(fullList, busyList);
+                if (restockedCount > 0)
+                {
+                    if (depositedCount > 0)
+                    {
+                        sb.Append("; restocked ");
+                    }
+                    else
+                    {
+                        sb.Append("Restocked ");
+                    }
+
+                    if (restockedList.Count > 0)
+                    {
+                        sb.Append(FormatItemList(restockedList));
+                    }
+                    else
+                    {
+                        sb.Append(restockedCount);
+                        sb.Append(restockedCount == 1 ? " item" : " items");
+                    }
+                }
+
+                string remainder = FormatRemainderSuffix(fullList, busyList, shortfallList, backpackFullForRestockCount);
                 if (!string.IsNullOrEmpty(remainder))
                 {
                     sb.Append(" (");
@@ -39,22 +70,41 @@ namespace QolCraftPlanetCrafter.Logic
 
             if (fullList.Count > 0 && busyList.Count > 0)
             {
-                return "Lockers full: " + FormatItemList(fullList) + "; busy: " + FormatItemList(busyList);
+                return AppendOptionalShortfall(
+                    "Lockers full: " + FormatItemList(fullList) + "; busy: " + FormatItemList(busyList),
+                    shortfallList,
+                    backpackFullForRestockCount);
             }
 
             if (fullList.Count > 0)
             {
-                return "Matching lockers full: " + FormatItemList(fullList);
+                return AppendOptionalShortfall(
+                    "Matching lockers full: " + FormatItemList(fullList),
+                    shortfallList,
+                    backpackFullForRestockCount);
             }
 
             if (busyList.Count > 0)
             {
-                return "Matching lockers busy: " + FormatItemList(busyList);
+                return AppendOptionalShortfall(
+                    "Matching lockers busy: " + FormatItemList(busyList),
+                    shortfallList,
+                    backpackFullForRestockCount);
+            }
+
+            if (backpackFullForRestockCount > 0)
+            {
+                return "Backpack full — cannot restock";
+            }
+
+            if (shortfallList.Count > 0 && unmatchedCount == 0)
+            {
+                return "Low stock nearby: " + FormatItemList(shortfallList);
             }
 
             if (unmatchedCount > 0)
             {
-                return "No matching lockers in reach";
+                return AppendOptionalShortfall("No matching lockers in reach", shortfallList, 0);
             }
 
             if (protectedCount > 0)
@@ -78,19 +128,43 @@ namespace QolCraftPlanetCrafter.Logic
                 result.BlockedByFull,
                 result.BlockedByBusy,
                 result.UnmatchedCount,
-                result.ProtectedCount);
+                result.ProtectedCount,
+                result.RestockedCount,
+                result.RestockedItems,
+                result.Shortfalls,
+                result.BackpackFullForRestockCount);
+        }
+
+        private static string AppendOptionalShortfall(
+            string baseMessage,
+            IReadOnlyList<ItemBlockCount> shortfallList,
+            int backpackFullForRestockCount)
+        {
+            string suffix = FormatRemainderSuffix(
+                Array.Empty<ItemBlockCount>(),
+                Array.Empty<ItemBlockCount>(),
+                shortfallList,
+                backpackFullForRestockCount);
+            if (string.IsNullOrEmpty(suffix))
+            {
+                return baseMessage;
+            }
+
+            return baseMessage + " (" + suffix + ")";
         }
 
         private static string FormatRemainderSuffix(
             IReadOnlyList<ItemBlockCount> fullList,
-            IReadOnlyList<ItemBlockCount> busyList)
+            IReadOnlyList<ItemBlockCount> busyList,
+            IReadOnlyList<ItemBlockCount> shortfallList,
+            int backpackFullForRestockCount)
         {
-            if (fullList.Count == 0 && busyList.Count == 0)
+            if (fullList.Count == 0 && busyList.Count == 0 && shortfallList.Count == 0 && backpackFullForRestockCount <= 0)
             {
                 return string.Empty;
             }
 
-            var parts = new List<string>(2);
+            var parts = new List<string>(4);
             if (fullList.Count > 0)
             {
                 parts.Add("full: " + FormatItemList(fullList));
@@ -99,6 +173,16 @@ namespace QolCraftPlanetCrafter.Logic
             if (busyList.Count > 0)
             {
                 parts.Add("busy: " + FormatItemList(busyList));
+            }
+
+            if (shortfallList.Count > 0)
+            {
+                parts.Add("low stock: " + FormatItemList(shortfallList));
+            }
+
+            if (backpackFullForRestockCount > 0)
+            {
+                parts.Add("backpack full for restock");
             }
 
             return string.Join("; ", parts);

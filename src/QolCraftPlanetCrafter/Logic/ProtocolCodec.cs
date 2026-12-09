@@ -44,12 +44,38 @@ namespace QolCraftPlanetCrafter.Logic
         public uint OperationId { get; }
         public float RequestedReachMeters { get; }
         public int KeepPerConsumableKind { get; }
+        public bool RestockEnabled { get; }
+        public bool PullFromProducers { get; }
+        public ConsumableTargetStock ConsumableTargets { get; }
+        public IReadOnlyList<int> LockedWorldObjectIds { get; }
 
-        public QuickDepositRequestMessage(uint operationId, float requestedReachMeters, int keepPerConsumableKind)
+        public QuickDepositRequestMessage(
+            uint operationId,
+            float requestedReachMeters,
+            int keepPerConsumableKind,
+            bool restockEnabled = false,
+            bool pullFromProducers = true,
+            ConsumableTargetStock consumableTargets = null,
+            IReadOnlyList<int> lockedWorldObjectIds = null)
         {
             OperationId = operationId;
             RequestedReachMeters = requestedReachMeters;
-            KeepPerConsumableKind = keepPerConsumableKind;
+            KeepPerConsumableKind = QuickDepositPolicy.ClampKeepCount(keepPerConsumableKind);
+            RestockEnabled = restockEnabled;
+            PullFromProducers = pullFromProducers;
+            ConsumableTargets = consumableTargets ?? ConsumableTargetStock.Uniform(KeepPerConsumableKind);
+            LockedWorldObjectIds = lockedWorldObjectIds ?? Array.Empty<int>();
+        }
+
+        public QuickDepositRequestOptions ToRequestOptions()
+        {
+            return new QuickDepositRequestOptions(
+                RequestedReachMeters,
+                KeepPerConsumableKind,
+                RestockEnabled,
+                PullFromProducers,
+                ConsumableTargets,
+                LockedWorldObjectIds);
         }
     }
 
@@ -63,6 +89,11 @@ namespace QolCraftPlanetCrafter.Logic
         public IReadOnlyList<ItemBlockCount> BlockedByBusy { get; }
         public int UnmatchedCount { get; }
         public int ProtectedCount { get; }
+        public int RestockedCount { get; }
+        public int RestockSourceCount { get; }
+        public int BackpackFullForRestockCount { get; }
+        public IReadOnlyList<ItemBlockCount> RestockedItems { get; }
+        public IReadOnlyList<ItemBlockCount> Shortfalls { get; }
 
         public QuickDepositResponseMessage(
             uint operationId,
@@ -72,7 +103,12 @@ namespace QolCraftPlanetCrafter.Logic
             IReadOnlyList<ItemBlockCount> blockedByFull,
             IReadOnlyList<ItemBlockCount> blockedByBusy,
             int unmatchedCount,
-            int protectedCount)
+            int protectedCount,
+            int restockedCount = 0,
+            int restockSourceCount = 0,
+            int backpackFullForRestockCount = 0,
+            IReadOnlyList<ItemBlockCount> restockedItems = null,
+            IReadOnlyList<ItemBlockCount> shortfalls = null)
         {
             OperationId = operationId;
             Status = status;
@@ -82,6 +118,11 @@ namespace QolCraftPlanetCrafter.Logic
             BlockedByBusy = blockedByBusy ?? Array.Empty<ItemBlockCount>();
             UnmatchedCount = Math.Max(0, unmatchedCount);
             ProtectedCount = Math.Max(0, protectedCount);
+            RestockedCount = Math.Max(0, restockedCount);
+            RestockSourceCount = Math.Max(0, restockSourceCount);
+            BackpackFullForRestockCount = Math.Max(0, backpackFullForRestockCount);
+            RestockedItems = restockedItems ?? Array.Empty<ItemBlockCount>();
+            Shortfalls = shortfalls ?? Array.Empty<ItemBlockCount>();
         }
 
         public static QuickDepositResponseMessage FromPlan(uint operationId, DepositPlanResult plan)
@@ -94,14 +135,20 @@ namespace QolCraftPlanetCrafter.Logic
                 plan.BlockedByFull,
                 plan.BlockedByBusy,
                 plan.UnmatchedCount,
-                plan.ProtectedCount);
+                plan.ProtectedCount,
+                plan.RestockedCount,
+                plan.RestockSourceCount,
+                plan.BackpackFullForRestockCount,
+                plan.RestockedItems,
+                plan.Shortfalls);
         }
     }
 
     public static class ProtocolCodec
     {
-        public const ushort CurrentProtocolVersion = 1;
+        public const ushort CurrentProtocolVersion = 2;
         public const int MaxBlockEntries = 64;
+        public const int MaxLockedIdEntries = 256;
 
         public static byte[] EncodeHello(HelloMessage message)
         {
@@ -163,6 +210,8 @@ namespace QolCraftPlanetCrafter.Logic
                 writer.Write(policy.MaxItemsPerTransfer);
                 writer.Write(policy.RequireLineOfSight);
                 writer.Write(policy.DefaultKeepPerConsumableKind);
+                writer.Write(policy.AllowRestock);
+                writer.Write(policy.AllowProducerRestock);
                 writer.Flush();
                 return ms.ToArray();
             }
@@ -188,11 +237,13 @@ namespace QolCraftPlanetCrafter.Logic
                     int maxItems = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : QuickDepositPolicy.Default.MaxItemsPerTransfer;
                     bool requireLos = HasRemainingBytes(reader) ? reader.ReadBoolean() : QuickDepositPolicy.Default.RequireLineOfSight;
                     int defaultKeep = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : QuickDepositPolicy.Default.DefaultKeepPerConsumableKind;
+                    bool allowRestock = HasRemainingBytes(reader) ? reader.ReadBoolean() : QuickDepositPolicy.Default.AllowRestock;
+                    bool allowProducerRestock = HasRemainingBytes(reader) ? reader.ReadBoolean() : QuickDepositPolicy.Default.AllowProducerRestock;
 
                     message = new HelloAckMessage(
                         protocolVersion,
                         displayVersion,
-                        new QuickDepositPolicy(enabled, maxReach, maxItems, requireLos, defaultKeep));
+                        new QuickDepositPolicy(enabled, maxReach, maxItems, requireLos, defaultKeep, allowRestock, allowProducerRestock));
                     return true;
                 }
             }
@@ -209,12 +260,20 @@ namespace QolCraftPlanetCrafter.Logic
                 throw new ArgumentNullException(nameof(message));
             }
 
+            ConsumableTargetStock targets = message.ConsumableTargets ?? ConsumableTargetStock.Uniform(message.KeepPerConsumableKind);
             using (var ms = new MemoryStream())
             using (var writer = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
             {
                 writer.Write(message.OperationId);
                 writer.Write(message.RequestedReachMeters);
                 writer.Write(message.KeepPerConsumableKind);
+                writer.Write(message.RestockEnabled);
+                writer.Write(message.PullFromProducers);
+                writer.Write(targets.Water);
+                writer.Write(targets.Oxygen);
+                writer.Write(targets.Food);
+                writer.Write(targets.Purify);
+                WriteIntList(writer, message.LockedWorldObjectIds, MaxLockedIdEntries);
                 writer.Flush();
                 return ms.ToArray();
             }
@@ -236,7 +295,35 @@ namespace QolCraftPlanetCrafter.Logic
                     uint opId = reader.ReadUInt32();
                     float requestedReach = reader.ReadSingle();
                     int keepPerConsumable = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : 1;
-                    message = new QuickDepositRequestMessage(opId, requestedReach, keepPerConsumable);
+                    bool restockEnabled = HasRemainingBytes(reader) && reader.ReadBoolean();
+                    bool pullFromProducers = !HasRemainingBytes(reader) || reader.ReadBoolean();
+
+                    ConsumableTargetStock targets;
+                    if (HasRemainingBytes(reader, 16))
+                    {
+                        int water = reader.ReadInt32();
+                        int oxygen = reader.ReadInt32();
+                        int food = reader.ReadInt32();
+                        int purify = reader.ReadInt32();
+                        targets = new ConsumableTargetStock(water, oxygen, food, purify);
+                    }
+                    else
+                    {
+                        targets = ConsumableTargetStock.Uniform(keepPerConsumable);
+                    }
+
+                    IReadOnlyList<int> lockedIds = HasRemainingBytes(reader, 4)
+                        ? ReadIntList(reader, MaxLockedIdEntries)
+                        : Array.Empty<int>();
+
+                    message = new QuickDepositRequestMessage(
+                        opId,
+                        requestedReach,
+                        keepPerConsumable,
+                        restockEnabled,
+                        pullFromProducers,
+                        targets,
+                        lockedIds);
                     return true;
                 }
             }
@@ -264,6 +351,11 @@ namespace QolCraftPlanetCrafter.Logic
                 writer.Write(message.ProtectedCount);
                 WriteBlockList(writer, message.BlockedByFull);
                 WriteBlockList(writer, message.BlockedByBusy);
+                writer.Write(message.RestockedCount);
+                writer.Write(message.RestockSourceCount);
+                writer.Write(message.BackpackFullForRestockCount);
+                WriteBlockList(writer, message.RestockedItems);
+                WriteBlockList(writer, message.Shortfalls);
                 writer.Flush();
                 return ms.ToArray();
             }
@@ -290,6 +382,11 @@ namespace QolCraftPlanetCrafter.Logic
                     int protectedCount = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : 0;
                     IReadOnlyList<ItemBlockCount> blockedFull = HasRemainingBytes(reader, 4) ? ReadBlockList(reader) : Array.Empty<ItemBlockCount>();
                     IReadOnlyList<ItemBlockCount> blockedBusy = HasRemainingBytes(reader, 4) ? ReadBlockList(reader) : Array.Empty<ItemBlockCount>();
+                    int restocked = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : 0;
+                    int restockSources = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : 0;
+                    int backpackFullRestock = HasRemainingBytes(reader, 4) ? reader.ReadInt32() : 0;
+                    IReadOnlyList<ItemBlockCount> restockedItems = HasRemainingBytes(reader, 4) ? ReadBlockList(reader) : Array.Empty<ItemBlockCount>();
+                    IReadOnlyList<ItemBlockCount> shortfalls = HasRemainingBytes(reader, 4) ? ReadBlockList(reader) : Array.Empty<ItemBlockCount>();
 
                     message = new QuickDepositResponseMessage(
                         opId,
@@ -299,7 +396,12 @@ namespace QolCraftPlanetCrafter.Logic
                         blockedFull,
                         blockedBusy,
                         unmatched,
-                        protectedCount);
+                        protectedCount,
+                        restocked,
+                        restockSources,
+                        backpackFullRestock,
+                        restockedItems,
+                        shortfalls);
                     return true;
                 }
             }
@@ -337,6 +439,33 @@ namespace QolCraftPlanetCrafter.Logic
                 string name = reader.ReadString();
                 int qty = reader.ReadInt32();
                 result.Add(new ItemBlockCount(hash, name, qty));
+            }
+
+            return result;
+        }
+
+        private static void WriteIntList(BinaryWriter writer, IReadOnlyList<int> list, int maxCount)
+        {
+            int count = list != null ? Math.Min(list.Count, maxCount) : 0;
+            writer.Write(count);
+            for (int i = 0; i < count; i++)
+            {
+                writer.Write(list[i]);
+            }
+        }
+
+        private static IReadOnlyList<int> ReadIntList(BinaryReader reader, int maxCount)
+        {
+            int count = reader.ReadInt32();
+            if (count < 0 || count > maxCount)
+            {
+                throw new InvalidDataException("Invalid int list count.");
+            }
+
+            var result = new List<int>(count);
+            for (int i = 0; i < count; i++)
+            {
+                result.Add(reader.ReadInt32());
             }
 
             return result;

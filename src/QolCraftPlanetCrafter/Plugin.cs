@@ -18,6 +18,7 @@ namespace QolCraftPlanetCrafter
         {
             Log = Logger;
             Settings = new ModConfig(Config);
+            ItemLockStore.Initialize();
 
             _harmony = new Harmony(BuildMetadata.PluginGuid);
             _harmony.PatchAll(typeof(Plugin).Assembly);
@@ -31,7 +32,8 @@ namespace QolCraftPlanetCrafter
                 $"{BuildMetadata.PluginName} {BuildMetadata.DisplayVersion} loaded "
                 + $"(game v{Application.version}, hotkey={Settings.ResolveHotkey()}, "
                 + $"hostMaxReach={Settings.HostMaxReachMeters.Value:0.0}m, los={Settings.RequireLineOfSight.Value}, "
-                + $"keepConsumables={Settings.KeepPerConsumableKind.Value}).");
+                + $"restock={Settings.RestockEnabled.Value}, producers={Settings.PullFromProducers.Value}, "
+                + $"targets=W{Settings.TargetWaterStock.Value}/O{Settings.TargetOxygenStock.Value}/F{Settings.TargetFoodStock.Value}/P{Settings.TargetPurifyStock.Value}).");
         }
 
         private void OnDestroy()

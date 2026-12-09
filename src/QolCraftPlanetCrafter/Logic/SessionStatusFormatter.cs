@@ -134,7 +134,7 @@ namespace QolCraftPlanetCrafter.Logic
             {
                 sb.Append("Hotkey: ");
                 sb.Append(snapshot.HotkeyLabel);
-                sb.Append("  |  Private locker tag: ");
+                sb.Append("  |  Lock item: Alt+Click  |  Private tag: ");
                 sb.Append(snapshot.PrivateTag);
             }
 

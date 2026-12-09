@@ -21,27 +21,23 @@
 
 ## Current Verification Status
 
-- **Date:** 2026-12-08
-- **Game Build:** `v2.104`, Steam Build ID `26411416` (Steam App `1284190`, Unity `6000.3.2.11106207`, Linux/Proton Experimental + BepInEx `5.4.23.6` `win_x64`)
+- **Date:** 2026-12-09
+- **Game Build:** `v2.104` → `v2.206` (Steam App `1284190`, Unity 6 / Mono `netstandard2.1`, Linux/Proton Experimental + BepInEx `5.4.23.6` `win_x64`)
 - **Confirmed:**
-  - Static assembly inspection (`Assembly-CSharp.dll`, `Unity.Netcode.Runtime.dll`)
-  - Pure-logic NUnit suite (`make test` — 23 tests passing in ~26 ms, zero game DLLs, including `InputGuard` and `SessionStatusFormatter`)
+  - Static assembly inspection (`Assembly-CSharp.dll`, `Unity.Netcode.Runtime.dll`, including `MachineGenerator`, `MachineAutoCrafter`, `MachineGrowerVegetationHarvestable`, `MachineConvertRecipe`, `InventoryDisplayer`, `InventoryBlock`, `GroupItem`)
+  - Pure-logic NUnit suite (`make test` — **32 tests passing in ~34 ms**, zero game DLLs, covering conservation, bidirectional deposit+restock, asymmetric producer pull, quality hierarchy, `Alt+Click` `ItemLockSet`, `20m` default / `100m` cap, `ProtocolCodec` v2, `InputGuard`, `SessionStatusFormatter`, and 2-guest contention race)
   - `Release` build with `-warnaserror` (`make build`)
   - Package build & POSIX zip hygiene verification (`make package`)
-  - Proton boot & live solo in-game tests (Kenny, `v2.104` → `v2.206` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
+  - Proton boot & live solo in-game tests (Kenny, `v2.104` → `v2.206`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
     - Verified `HideManagerGameObject = true` in `BepInEx.cfg` resolves the Unity 6 `BootScene` → `Intro` black-screen hang.
-    - Verified pressing `G` in-world deposits matching backpack items into nearby lockers and reports full-locker feedback cleanly when a matching locker is full.
-    - Verified pressing `G` **with Inventory (`Tab`) open** deposits cleanly and updates the open backpack grid (`0.1.0+b2.c202d17`).
-    - Verified **typing mode** (Chat / locker rename) does not trigger `G`.
-    - Verified **consumable reserve** keeps 1 of each consumable kind and deposits extras (`0.1.0+b6.dc6bbf0`).
-    - Verified `Options → QoL` header rendered cleanly (`Build: 0.1.0+b6.dc6bbf0 (Game v2.206)` + `Sync: Solo / Host (max reach 10m, LOS OFF)`), **and caught two UI template bugs via visual inspection**:
-      1. `TMP_Dropdown` embeds a hidden `Toggle`, causing toggle rows to clone the Language dropdown (`"English"`). Fixed by rejecting dropdown ancestors and preferring `GameOptionsUtility.Toggle*` rows.
-      2. Vanilla slider rows have a second `TMP_Text` value readout that stayed at `"8"`. Fixed by updating both left title and right value labels.
-    - Diagnosed two playtest observations from `Standard-1.json` + screenshots:
-      1. Standing at `(744, 43, 606)`, all three Iron lockers were `11.2m–12.9m` away (just beyond `10m` reach, not blocked by LOS).
-      2. Naming a locker bare `private` (without brackets) missed `[private]`. Fixed `ContainerFilter.IsPrivateLabel` to match both `[private]` and whole-word `private`.
+    - Verified pressing `G` in-world and with Inventory (`Tab`) open deposits matching backpack items into nearby lockers and reports full-locker feedback cleanly (`0.14–0.19 ms` warm execution measured in `BepInEx/LogOutput.log`).
+    - Verified typing mode (Chat / locker rename) does not trigger `G`.
+    - Verified consumable reserve keeps 1 of each consumable kind and deposits extras.
+    - Verified **Options → QoL-Craft** tab renders real checkboxes, live slider readouts, and live `STATUS` header (`0.1.0+b7.9443248`).
+    - Verified bare `private` locker exclusion (without brackets) and `RequireLineOfSight = false` around corners.
 - **Pending (interactive / live playtests on `QolTest-1` save clone):**
-  - Re-verify **Options → QoL-Craft** tab (real checkboxes, live slider value readouts, persistence)
-  - Re-verify bare `private` locker exclusion and reach adjustment via the Options sliders
+  - Live solo test of **20m default reach & 1–100m slider** + scrollable **Options → QoL-Craft** tab
+  - Live solo test of **Bidirectional Restock** (pulling Water from `WaterCollector1` / `MachineAutoCrafter` and best-quality Food first, while never pushing into producers)
+  - Live solo test of **`Alt+Click` item lock** (gold lock badge, survives `G` deposit, unlocks cleanly, counts toward consumable stock)
   - Vanilla save/reload check (`DOORSTOP_DISABLE=1`)
   - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race — deferred until a co-op session is available)

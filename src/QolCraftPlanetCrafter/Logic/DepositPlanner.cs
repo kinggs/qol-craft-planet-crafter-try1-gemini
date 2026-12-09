@@ -6,6 +6,14 @@ namespace QolCraftPlanetCrafter.Logic
 {
     public static class DepositPlanner
     {
+        private static readonly ConsumableReserveKind[] ConsumableOrder =
+        {
+            ConsumableReserveKind.Drinkable,
+            ConsumableReserveKind.Breathable,
+            ConsumableReserveKind.Eatable,
+            ConsumableReserveKind.Purify
+        };
+
         public static float ResolveEffectiveReach(QuickDepositPolicy hostPolicy, float clientRequestedReach)
         {
             if (hostPolicy == null)
@@ -38,11 +46,32 @@ namespace QolCraftPlanetCrafter.Logic
             return QuickDepositPolicy.ClampKeepCount(clientRequestedKeep.Value);
         }
 
+        public static ConsumableTargetStock ResolveConsumableTargets(
+            QuickDepositPolicy hostPolicy,
+            QuickDepositRequestOptions requestOptions)
+        {
+            if (hostPolicy == null)
+            {
+                throw new ArgumentNullException(nameof(hostPolicy));
+            }
+
+            if (requestOptions != null && requestOptions.ConsumableTargets != null)
+            {
+                return requestOptions.ConsumableTargets;
+            }
+
+            int keep = ResolveKeepPerConsumableKind(
+                hostPolicy,
+                requestOptions != null ? (int?)requestOptions.KeepPerConsumableKind : null);
+            return ConsumableTargetStock.Uniform(keep);
+        }
+
         public static DepositPlanResult Plan(
             IReadOnlyList<BackpackItemSnapshot> backpackItems,
             IReadOnlyList<ContainerSnapshot> nearbyContainers,
             QuickDepositPolicy hostPolicy,
-            QuickDepositRequestOptions requestOptions = null)
+            QuickDepositRequestOptions requestOptions = null,
+            int backpackCapacity = -1)
         {
             if (hostPolicy == null)
             {
@@ -52,7 +81,14 @@ namespace QolCraftPlanetCrafter.Logic
             IReadOnlyList<BackpackItemSnapshot> items = backpackItems ?? Array.Empty<BackpackItemSnapshot>();
             IReadOnlyList<ContainerSnapshot> containers = nearbyContainers ?? Array.Empty<ContainerSnapshot>();
 
-            if (!hostPolicy.Enabled || items.Count == 0)
+            bool restockActive = hostPolicy.AllowRestock
+                && requestOptions != null
+                && requestOptions.RestockEnabled;
+            bool pullFromProducers = restockActive
+                && hostPolicy.AllowProducerRestock
+                && requestOptions.PullFromProducers;
+
+            if (!hostPolicy.Enabled || (items.Count == 0 && !restockActive))
             {
                 return new DepositPlanResult(
                     Array.Empty<PlannedTransfer>(),
@@ -67,75 +103,165 @@ namespace QolCraftPlanetCrafter.Logic
             float effectiveReach = ResolveEffectiveReach(
                 hostPolicy,
                 requestOptions != null ? requestOptions.RequestedReachMeters : hostPolicy.MaxReachMeters);
-            int keepPerConsumable = ResolveKeepPerConsumableKind(
-                hostPolicy,
-                requestOptions != null ? (int?)requestOptions.KeepPerConsumableKind : null);
+            ConsumableTargetStock targets = ResolveConsumableTargets(hostPolicy, requestOptions);
 
-            List<ContainerState> communalContainers = containers
+            var lockedWorldObjectIds = new HashSet<int>();
+            if (requestOptions != null && requestOptions.LockedWorldObjectIds != null)
+            {
+                for (int i = 0; i < requestOptions.LockedWorldObjectIds.Count; i++)
+                {
+                    int id = requestOptions.LockedWorldObjectIds[i];
+                    if (id > 0)
+                    {
+                        lockedWorldObjectIds.Add(id);
+                    }
+                }
+            }
+
+            // Deduplicate backpack items while preserving input order.
+            var uniqueBackpackItems = new List<BackpackItemSnapshot>(items.Count);
+            var seenBackpackIds = new HashSet<int>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                BackpackItemSnapshot item = items[i];
+                if (item != null && seenBackpackIds.Add(item.WorldObjectId))
+                {
+                    uniqueBackpackItems.Add(item);
+                }
+            }
+
+            // Step 0: Determine protected items (vanilla-locked, indestructible, Alt+Click locked)
+            // and keep the highest-QualityScore items up to each consumable category's target stock.
+            var protectedIds = new HashSet<int>();
+            var ownedConsumableCounts = new Dictionary<ConsumableReserveKind, int>();
+            var candidatesByConsumable = new Dictionary<ConsumableReserveKind, List<BackpackItemSnapshot>>();
+
+            for (int i = 0; i < uniqueBackpackItems.Count; i++)
+            {
+                BackpackItemSnapshot item = uniqueBackpackItems[i];
+                bool hardProtected = item.IsLocked
+                    || item.IsProtectedItem
+                    || lockedWorldObjectIds.Contains(item.WorldObjectId);
+
+                if (hardProtected)
+                {
+                    protectedIds.Add(item.WorldObjectId);
+                    if (item.ConsumableKind != ConsumableReserveKind.None)
+                    {
+                        ownedConsumableCounts.TryGetValue(item.ConsumableKind, out int count);
+                        ownedConsumableCounts[item.ConsumableKind] = count + 1;
+                    }
+
+                    continue;
+                }
+
+                if (item.ConsumableKind != ConsumableReserveKind.None)
+                {
+                    if (!candidatesByConsumable.TryGetValue(item.ConsumableKind, out List<BackpackItemSnapshot> list))
+                    {
+                        list = new List<BackpackItemSnapshot>();
+                        candidatesByConsumable[item.ConsumableKind] = list;
+                    }
+
+                    list.Add(item);
+                }
+            }
+
+            // Quality-first reserve selection: keep highest QualityScore consumables up to target,
+            // leaving lower-quality extras eligible for Phase 1 deposit.
+            for (int k = 0; k < ConsumableOrder.Length; k++)
+            {
+                ConsumableReserveKind kind = ConsumableOrder[k];
+                int target = targets.GetTarget(kind);
+                if (target <= 0 || !candidatesByConsumable.TryGetValue(kind, out List<BackpackItemSnapshot> candidates))
+                {
+                    continue;
+                }
+
+                ownedConsumableCounts.TryGetValue(kind, out int alreadyOwned);
+                int stillToKeep = target - alreadyOwned;
+                if (stillToKeep <= 0)
+                {
+                    continue;
+                }
+
+                candidates.Sort((a, b) =>
+                {
+                    int qualityCmp = b.QualityScore.CompareTo(a.QualityScore);
+                    if (qualityCmp != 0)
+                    {
+                        return qualityCmp;
+                    }
+
+                    return a.WorldObjectId.CompareTo(b.WorldObjectId);
+                });
+
+                int take = Math.Min(stillToKeep, candidates.Count);
+                for (int i = 0; i < take; i++)
+                {
+                    protectedIds.Add(candidates[i].WorldObjectId);
+                }
+
+                ownedConsumableCounts[kind] = alreadyOwned + take;
+            }
+
+            // Partition accessible in-reach containers.
+            List<ContainerState> inRangeContainers = containers
                 .Where(c => c != null && !c.IsPrivate && c.DistanceMeters <= effectiveReach + 0.0001f)
                 .OrderBy(c => c.DistanceMeters)
                 .ThenBy(c => c.InventoryId)
                 .Select(c => new ContainerState(c))
                 .ToList();
 
-            // Index containers by held GroupHash while preserving nearest-first order.
-            // Each backpack item only inspects containers that actually hold its group.
-            var containersByGroup = new Dictionary<int, List<ContainerState>>();
-            for (int cIdx = 0; cIdx < communalContainers.Count; cIdx++)
+            // Index CommunalStorage containers ONLY by held GroupHash for Phase 1 pushes.
+            // ProducerOutput machines NEVER receive Quick Deposit pushes.
+            var depositContainersByGroup = new Dictionary<int, List<ContainerState>>();
+            for (int cIdx = 0; cIdx < inRangeContainers.Count; cIdx++)
             {
-                ContainerState container = communalContainers[cIdx];
+                ContainerState container = inRangeContainers[cIdx];
+                if (container.Snapshot.Role != ContainerRole.CommunalStorage)
+                {
+                    continue;
+                }
+
                 foreach (int groupHash in container.HeldGroups)
                 {
-                    if (!containersByGroup.TryGetValue(groupHash, out List<ContainerState> list))
+                    if (!depositContainersByGroup.TryGetValue(groupHash, out List<ContainerState> list))
                     {
                         list = new List<ContainerState>(2);
-                        containersByGroup[groupHash] = list;
+                        depositContainersByGroup[groupHash] = list;
                     }
 
                     list.Add(container);
                 }
             }
 
-            var consumableKeptCounts = new Dictionary<ConsumableReserveKind, int>();
+            // Phase 1: Quick Deposit extras into matching communal storage lockers.
             var transfers = new List<PlannedTransfer>();
-            var touchedContainers = new HashSet<int>();
+            var touchedDepositContainers = new HashSet<int>();
             var blockedFullByGroup = new Dictionary<int, MutableBlockCount>();
             var blockedBusyByGroup = new Dictionary<int, MutableBlockCount>();
-            var seenWorldObjects = new HashSet<int>();
+            var depositedIds = new HashSet<int>();
 
             int unmatchedCount = 0;
             int protectedCount = 0;
             int transferLimitSkippedCount = 0;
+            int totalMovesPlanned = 0;
 
-            foreach (BackpackItemSnapshot item in items)
+            for (int i = 0; i < uniqueBackpackItems.Count; i++)
             {
-                if (item == null || !seenWorldObjects.Add(item.WorldObjectId))
-                {
-                    continue;
-                }
-
-                if (item.IsLocked || item.IsProtectedItem)
+                BackpackItemSnapshot item = uniqueBackpackItems[i];
+                if (protectedIds.Contains(item.WorldObjectId))
                 {
                     protectedCount++;
                     continue;
-                }
-
-                if (item.ConsumableKind != ConsumableReserveKind.None && keepPerConsumable > 0)
-                {
-                    consumableKeptCounts.TryGetValue(item.ConsumableKind, out int keptSoFar);
-                    if (keptSoFar < keepPerConsumable)
-                    {
-                        consumableKeptCounts[item.ConsumableKind] = keptSoFar + 1;
-                        protectedCount++;
-                        continue;
-                    }
                 }
 
                 ContainerState bestFreeMatch = null;
                 bool hasMatchingBusyWithSpace = false;
                 bool hasAnyMatchingContainer = false;
 
-                if (containersByGroup.TryGetValue(item.GroupHash, out List<ContainerState> matchingContainers))
+                if (depositContainersByGroup.TryGetValue(item.GroupHash, out List<ContainerState> matchingContainers))
                 {
                     hasAnyMatchingContainer = matchingContainers.Count > 0;
                     for (int mIdx = 0; mIdx < matchingContainers.Count; mIdx++)
@@ -161,14 +287,16 @@ namespace QolCraftPlanetCrafter.Logic
 
                 if (bestFreeMatch != null)
                 {
-                    if (hostPolicy.MaxItemsPerTransfer > 0 && transfers.Count >= hostPolicy.MaxItemsPerTransfer)
+                    if (hostPolicy.MaxItemsPerTransfer > 0 && totalMovesPlanned >= hostPolicy.MaxItemsPerTransfer)
                     {
                         transferLimitSkippedCount++;
                         continue;
                     }
 
                     bestFreeMatch.RemainingFreeSlots--;
-                    touchedContainers.Add(bestFreeMatch.Snapshot.InventoryId);
+                    touchedDepositContainers.Add(bestFreeMatch.Snapshot.InventoryId);
+                    depositedIds.Add(item.WorldObjectId);
+                    totalMovesPlanned++;
                     transfers.Add(new PlannedTransfer(
                         item.WorldObjectId,
                         item.GroupHash,
@@ -179,25 +307,204 @@ namespace QolCraftPlanetCrafter.Logic
                 else if (hasMatchingBusyWithSpace)
                 {
                     IncrementBlock(blockedBusyByGroup, item.GroupHash, item.DisplayName);
+                    if (item.ConsumableKind != ConsumableReserveKind.None)
+                    {
+                        ownedConsumableCounts.TryGetValue(item.ConsumableKind, out int count);
+                        ownedConsumableCounts[item.ConsumableKind] = count + 1;
+                    }
                 }
                 else if (hasAnyMatchingContainer)
                 {
                     IncrementBlock(blockedFullByGroup, item.GroupHash, item.DisplayName);
+                    if (item.ConsumableKind != ConsumableReserveKind.None)
+                    {
+                        ownedConsumableCounts.TryGetValue(item.ConsumableKind, out int count);
+                        ownedConsumableCounts[item.ConsumableKind] = count + 1;
+                    }
                 }
                 else
                 {
                     unmatchedCount++;
+                    if (item.ConsumableKind != ConsumableReserveKind.None)
+                    {
+                        ownedConsumableCounts.TryGetValue(item.ConsumableKind, out int count);
+                        ownedConsumableCounts[item.ConsumableKind] = count + 1;
+                    }
+                }
+            }
+
+            // Phase 2: Restock consumable shortfalls from nearby CommunalStorage AND (if enabled) ProducerOutput.
+            // Slots freed by Phase 1 deposits are immediately usable here.
+            var restockTransfers = new List<PlannedRestockTransfer>();
+            var touchedRestockSources = new HashSet<int>();
+            var restockedByGroup = new Dictionary<int, MutableBlockCount>();
+            var shortfalls = new List<ItemBlockCount>();
+            int backpackFullForRestockCount = 0;
+
+            if (restockActive)
+            {
+                int remainingBackpackSlots = backpackCapacity >= 0
+                    ? Math.Max(0, backpackCapacity - (uniqueBackpackItems.Count - transfers.Count))
+                    : int.MaxValue;
+
+                var claimedPullIds = new HashSet<int>(depositedIds);
+                for (int i = 0; i < uniqueBackpackItems.Count; i++)
+                {
+                    claimedPullIds.Add(uniqueBackpackItems[i].WorldObjectId);
+                }
+
+                // Collect pullable items grouped by ConsumableReserveKind.
+                var pullPoolByKind = new Dictionary<ConsumableReserveKind, List<PullCandidate>>();
+                for (int cIdx = 0; cIdx < inRangeContainers.Count; cIdx++)
+                {
+                    ContainerSnapshot snap = inRangeContainers[cIdx].Snapshot;
+                    if (snap.IsBusyByOtherPlayer)
+                    {
+                        continue;
+                    }
+
+                    if (snap.Role == ContainerRole.ProducerOutput && !pullFromProducers)
+                    {
+                        continue;
+                    }
+
+                    IReadOnlyList<ContainerItemSnapshot> containerItems = snap.Items;
+                    for (int itemIdx = 0; itemIdx < containerItems.Count; itemIdx++)
+                    {
+                        ContainerItemSnapshot item = containerItems[itemIdx];
+                        if (item == null || item.IsLocked || item.ConsumableKind == ConsumableReserveKind.None)
+                        {
+                            continue;
+                        }
+
+                        if (!pullPoolByKind.TryGetValue(item.ConsumableKind, out List<PullCandidate> list))
+                        {
+                            list = new List<PullCandidate>();
+                            pullPoolByKind[item.ConsumableKind] = list;
+                        }
+
+                        list.Add(new PullCandidate(item, snap));
+                    }
+                }
+
+                for (int k = 0; k < ConsumableOrder.Length; k++)
+                {
+                    ConsumableReserveKind kind = ConsumableOrder[k];
+                    int target = targets.GetTarget(kind);
+                    if (target <= 0)
+                    {
+                        continue;
+                    }
+
+                    ownedConsumableCounts.TryGetValue(kind, out int owned);
+                    int needed = target - owned;
+                    if (needed <= 0)
+                    {
+                        continue;
+                    }
+
+                    int pulledForKind = 0;
+                    if (pullPoolByKind.TryGetValue(kind, out List<PullCandidate> pool) && pool.Count > 0)
+                    {
+                        // Hierarchy:
+                        // 1. Highest QualityScore first (e.g., High Quality Food > Beans > Squash > Eggplant)
+                        // 2. ProducerOutput before CommunalStorage within the same quality tier (keeps Water Collectors & Auto-Crafters flowing)
+                        // 3. Nearest container first, then InventoryId, then WorldObjectId for strict determinism
+                        pool.Sort((a, b) =>
+                        {
+                            int qualityCmp = b.Item.QualityScore.CompareTo(a.Item.QualityScore);
+                            if (qualityCmp != 0)
+                            {
+                                return qualityCmp;
+                            }
+
+                            int roleA = a.Container.Role == ContainerRole.ProducerOutput ? 0 : 1;
+                            int roleB = b.Container.Role == ContainerRole.ProducerOutput ? 0 : 1;
+                            int roleCmp = roleA.CompareTo(roleB);
+                            if (roleCmp != 0)
+                            {
+                                return roleCmp;
+                            }
+
+                            int distCmp = a.Container.DistanceMeters.CompareTo(b.Container.DistanceMeters);
+                            if (distCmp != 0)
+                            {
+                                return distCmp;
+                            }
+
+                            int invCmp = a.Container.InventoryId.CompareTo(b.Container.InventoryId);
+                            if (invCmp != 0)
+                            {
+                                return invCmp;
+                            }
+
+                            return a.Item.WorldObjectId.CompareTo(b.Item.WorldObjectId);
+                        });
+
+                        for (int pIdx = 0; pIdx < pool.Count && pulledForKind < needed; pIdx++)
+                        {
+                            PullCandidate candidate = pool[pIdx];
+                            if (claimedPullIds.Contains(candidate.Item.WorldObjectId))
+                            {
+                                continue;
+                            }
+
+                            if (hostPolicy.MaxItemsPerTransfer > 0 && totalMovesPlanned >= hostPolicy.MaxItemsPerTransfer)
+                            {
+                                transferLimitSkippedCount++;
+                                break;
+                            }
+
+                            if (remainingBackpackSlots <= 0)
+                            {
+                                backpackFullForRestockCount += needed - pulledForKind;
+                                pulledForKind = needed; // accounted for as backpack-full rather than low-stock
+                                break;
+                            }
+
+                            claimedPullIds.Add(candidate.Item.WorldObjectId);
+                            remainingBackpackSlots--;
+                            totalMovesPlanned++;
+                            pulledForKind++;
+                            touchedRestockSources.Add(candidate.Container.InventoryId);
+                            IncrementBlock(restockedByGroup, candidate.Item.GroupHash, candidate.Item.DisplayName);
+
+                            restockTransfers.Add(new PlannedRestockTransfer(
+                                candidate.Item.WorldObjectId,
+                                candidate.Item.GroupHash,
+                                candidate.Item.DisplayName,
+                                candidate.Container.InventoryId,
+                                candidate.Container.Label,
+                                candidate.Container.Role,
+                                candidate.Item.QualityScore,
+                                kind));
+                        }
+                    }
+
+                    int missing = needed - pulledForKind;
+                    if (missing > 0)
+                    {
+                        shortfalls.Add(new ItemBlockCount(
+                            -(int)kind,
+                            ConsumableTargetStock.GetCategoryLabel(kind),
+                            missing));
+                    }
                 }
             }
 
             return new DepositPlanResult(
                 transfers,
-                touchedContainers.Count,
+                touchedDepositContainers.Count,
                 ToSortedBlockCounts(blockedFullByGroup),
                 ToSortedBlockCounts(blockedBusyByGroup),
                 unmatchedCount,
                 protectedCount,
-                transferLimitSkippedCount);
+                transferLimitSkippedCount,
+                restockTransfers,
+                touchedRestockSources.Count,
+                ToSortedBlockCounts(restockedByGroup),
+                shortfalls,
+                backpackFullForRestockCount);
         }
 
         private static void IncrementBlock(Dictionary<int, MutableBlockCount> map, int groupHash, string displayName)
@@ -238,6 +545,18 @@ namespace QolCraftPlanetCrafter.Logic
                 Snapshot = snapshot;
                 RemainingFreeSlots = snapshot.FreeSlots;
                 HeldGroups = new HashSet<int>(snapshot.ItemGroupHashes);
+            }
+        }
+
+        private readonly struct PullCandidate
+        {
+            public ContainerItemSnapshot Item { get; }
+            public ContainerSnapshot Container { get; }
+
+            public PullCandidate(ContainerItemSnapshot item, ContainerSnapshot container)
+            {
+                Item = item;
+                Container = container;
             }
         }
 

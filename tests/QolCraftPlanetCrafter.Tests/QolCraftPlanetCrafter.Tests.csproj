@@ -22,6 +22,7 @@
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/ProtocolCodec.cs" Link="Logic/ProtocolCodec.cs" />
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/OperationCoordinator.cs" Link="Logic/OperationCoordinator.cs" />
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/InputGuard.cs" Link="Logic/InputGuard.cs" />
+    <Compile Include="../../src/QolCraftPlanetCrafter/Logic/ItemLockSet.cs" Link="Logic/ItemLockSet.cs" />
     <Compile Include="../../src/QolCraftPlanetCrafter/Logic/SessionStatusFormatter.cs" Link="Logic/SessionStatusFormatter.cs" />
   </ItemGroup>
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using QolCraftPlanetCrafter.Logic;
@@ -88,6 +89,13 @@ namespace QolCraftPlanetCrafter
                 hostPolicy,
                 requestOptions != null ? requestOptions.RequestedReachMeters : hostPolicy.MaxReachMeters);
 
+            bool restockActive = hostPolicy.AllowRestock
+                && requestOptions != null
+                && requestOptions.RestockEnabled;
+            bool includeProducers = restockActive
+                && hostPolicy.AllowProducerRestock
+                && requestOptions.PullFromProducers;
+
             List<BackpackItemSnapshot> backpackSnapshot = WorldContainerScanner.SnapshotBackpack(backpack);
             List<ContainerSnapshot> containerSnapshots = WorldContainerScanner.ScanAccessibleContainers(
                 player,
@@ -95,16 +103,28 @@ namespace QolCraftPlanetCrafter
                 effectiveReach,
                 hostPolicy.RequireLineOfSight,
                 privateTag,
+                includeProducers,
+                restockActive,
                 out ContainerScanStats scanStats);
 
-            DepositPlanResult plan = DepositPlanner.Plan(backpackSnapshot, containerSnapshots, hostPolicy, requestOptions);
+            DepositPlanResult plan = DepositPlanner.Plan(
+                backpackSnapshot,
+                containerSnapshots,
+                hostPolicy,
+                requestOptions,
+                backpack.GetSize());
 
             int actualDeposited = 0;
+            int actualRestocked = 0;
+            var depositDestinations = new HashSet<int>();
+            var restockSources = new HashSet<int>();
             var touchedInventories = new HashSet<int>();
+            var actualRestockedByGroup = new Dictionary<int, (string DisplayName, int Count)>();
 
             _suppressedDepth++;
             try
             {
+                // Phase 1: Execute Quick Deposit transfers (backpack -> communal locker).
                 for (int i = 0; i < plan.Transfers.Count; i++)
                 {
                     PlannedTransfer transfer = plan.Transfers[i];
@@ -131,21 +151,64 @@ namespace QolCraftPlanetCrafter
                     targetInv.PropagateModification(wo, added: true);
 
                     actualDeposited++;
-                    touchedInventories.Add(targetInv.GetId());
+                    int targetId = targetInv.GetId();
+                    depositDestinations.Add(targetId);
+                    touchedInventories.Add(targetId);
                 }
 
-                if (actualDeposited > 0)
+                // Phase 2: Execute Restock transfers (communal locker / output producer -> backpack).
+                for (int i = 0; i < plan.RestockTransfers.Count; i++)
+                {
+                    PlannedRestockTransfer restock = plan.RestockTransfers[i];
+                    WorldObject wo = WorldObjectsHandler.Instance.GetWorldObjectViaId(restock.WorldObjectId);
+                    Inventory sourceInv = InventoriesHandler.Instance.GetInventoryById(restock.SourceInventoryId);
+
+                    if (wo == null || sourceInv == null)
+                    {
+                        continue;
+                    }
+
+                    if (wo.GetIsLockedInInventory() || !sourceInv.ContainWorldObject(wo))
+                    {
+                        continue;
+                    }
+
+                    if (!backpack.AddItem(wo))
+                    {
+                        continue;
+                    }
+
+                    sourceInv.RemoveItem(wo);
+                    sourceInv.PropagateModification(wo, added: false);
+                    backpack.PropagateModification(wo, added: true);
+
+                    actualRestocked++;
+                    int sourceId = sourceInv.GetId();
+                    restockSources.Add(sourceId);
+                    touchedInventories.Add(sourceId);
+
+                    if (actualRestockedByGroup.TryGetValue(restock.GroupHash, out (string DisplayName, int Count) existing))
+                    {
+                        actualRestockedByGroup[restock.GroupHash] = (existing.DisplayName, existing.Count + 1);
+                    }
+                    else
+                    {
+                        actualRestockedByGroup[restock.GroupHash] = (restock.DisplayName, 1);
+                    }
+                }
+
+                if (actualDeposited > 0 || actualRestocked > 0)
                 {
                     // Batch native inventory replication: exactly ONE snapshot for the backpack
-                    // and ONE snapshot per modified locker.
+                    // and ONE snapshot per modified container (deposit targets + restock sources).
                     FlushDirtyInventory(backpack.GetId());
                     backpack.RefreshDisplayerContent();
 
-                    foreach (int targetInvId in touchedInventories)
+                    foreach (int touchedId in touchedInventories)
                     {
-                        FlushDirtyInventory(targetInvId);
-                        Inventory targetInv = InventoriesHandler.Instance.GetInventoryById(targetInvId);
-                        targetInv?.RefreshDisplayerContent();
+                        FlushDirtyInventory(touchedId);
+                        Inventory inv = InventoriesHandler.Instance.GetInventoryById(touchedId);
+                        inv?.RefreshDisplayerContent();
                     }
                 }
             }
@@ -154,25 +217,39 @@ namespace QolCraftPlanetCrafter
                 _suppressedDepth--;
             }
 
+            List<ItemBlockCount> actualRestockedList = actualRestockedByGroup.Count == 0
+                ? new List<ItemBlockCount>(0)
+                : actualRestockedByGroup
+                    .OrderByDescending(kv => kv.Value.Count)
+                    .ThenBy(kv => kv.Value.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(kv => kv.Key)
+                    .Select(kv => new ItemBlockCount(kv.Key, kv.Value.DisplayName, kv.Value.Count))
+                    .ToList();
+
             if (debugLog && sw != null)
             {
                 sw.Stop();
                 Plugin.Log.LogInfo(
                     $"[QuickDeposit] client={requesterClientId} op={operationId} reach={effectiveReach:0.0}m los={hostPolicy.RequireLineOfSight} "
-                    + $"worldObjects={scanStats.ConstructedTotal} inRange={scanStats.InRangeCandidates} eligible={scanStats.EligibleNonEmpty} "
-                    + $"backpack={backpackSnapshot.Count} deposited={actualDeposited} lockers={touchedInventories.Count} "
-                    + $"fullGroups={plan.BlockedByFull.Count} busyGroups={plan.BlockedByBusy.Count} elapsed={sw.Elapsed.TotalMilliseconds:0.00}ms");
+                    + $"worldObjects={scanStats.ConstructedTotal} inRange={scanStats.InRangeCandidates} storage={scanStats.EligibleStorageCount} producers={scanStats.EligibleProducerCount} "
+                    + $"backpack={backpackSnapshot.Count}/{backpack.GetSize()} deposited={actualDeposited} restocked={actualRestocked} touched={touchedInventories.Count} "
+                    + $"fullGroups={plan.BlockedByFull.Count} busyGroups={plan.BlockedByBusy.Count} shortfalls={plan.Shortfalls.Count} elapsed={sw.Elapsed.TotalMilliseconds:0.00}ms");
             }
 
             return new QuickDepositResponseMessage(
                 operationId,
                 QuickDepositResponseStatus.Ok,
                 actualDeposited,
-                touchedInventories.Count,
+                depositDestinations.Count,
                 plan.BlockedByFull,
                 plan.BlockedByBusy,
                 plan.UnmatchedCount,
-                plan.ProtectedCount);
+                plan.ProtectedCount,
+                actualRestocked,
+                restockSources.Count,
+                plan.BackpackFullForRestockCount,
+                actualRestockedList,
+                plan.Shortfalls);
         }
 
         private static Action<InventoriesHandler, int, ulong, bool> CreateDirtyInventoryDelegate()

@@ -68,5 +68,52 @@ namespace QolCraftPlanetCrafter.Tests
                 DepositFeedbackFormatter.FormatOutcome(0, 0, null, null, unmatchedCount: 0, protectedCount: 3),
                 Is.EqualTo("Only protected items in backpack"));
         }
+
+        [Test]
+        public void FormatsBidirectionalDepositRestockAndShortfalls()
+        {
+            string combined = DepositFeedbackFormatter.FormatOutcome(
+                depositedCount: 6,
+                destinationCount: 2,
+                blockedByFull: new[] { new ItemBlockCount(1, "Iron", 2) },
+                blockedByBusy: null,
+                unmatchedCount: 0,
+                protectedCount: 1,
+                restockedCount: 2,
+                restockedItems: new[]
+                {
+                    new ItemBlockCount(10, "Water Bottle", 1),
+                    new ItemBlockCount(11, "High Quality Food", 1)
+                },
+                shortfalls: new[] { new ItemBlockCount(-2, "Oxygen", 1) },
+                backpackFullForRestockCount: 0);
+
+            Assert.That(
+                combined,
+                Is.EqualTo("Deposited 6 items into 2 lockers; restocked Water Bottle x1, High Quality Food x1 (full: Iron x2; low stock: Oxygen x1)"));
+
+            string restockOnly = DepositFeedbackFormatter.FormatOutcome(
+                depositedCount: 0,
+                destinationCount: 0,
+                blockedByFull: null,
+                blockedByBusy: null,
+                unmatchedCount: 0,
+                protectedCount: 0,
+                restockedCount: 1,
+                restockedItems: new[] { new ItemBlockCount(10, "Water Bottle", 1) });
+
+            Assert.That(restockOnly, Is.EqualTo("Restocked Water Bottle x1"));
+
+            string lowStockOnly = DepositFeedbackFormatter.FormatOutcome(
+                depositedCount: 0,
+                destinationCount: 0,
+                blockedByFull: null,
+                blockedByBusy: null,
+                unmatchedCount: 0,
+                protectedCount: 0,
+                shortfalls: new[] { new ItemBlockCount(-1, "Water", 1) });
+
+            Assert.That(lowStockOnly, Is.EqualTo("Low stock nearby: Water x1"));
+        }
     }
 }
