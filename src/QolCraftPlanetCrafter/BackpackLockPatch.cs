@@ -100,69 +100,172 @@ namespace QolCraftPlanetCrafter
     [HarmonyPatch(typeof(InventoryBlock))]
     internal static class InventoryBlockLockVisualPatch
     {
+        private const string OverlayObjectName = "QolCraftLockOverlay";
+
         private static readonly FieldInfo DisplayerInventoryField =
             AccessTools.Field(typeof(InventoryDisplayer), "_inventory");
 
-        private static readonly Color PinnedLockTint = new Color(1.0f, 0.85f, 0.25f, 0.95f);
+        private static readonly FieldInfo BlockWorldObjectField =
+            AccessTools.Field(typeof(InventoryBlock), "worldObject");
 
+        private static readonly Color PinnedGoldColor = new Color(1.0f, 0.85f, 0.25f, 0.98f);
+        private static readonly Color BadgeBackingColor = new Color(0.05f, 0.08f, 0.12f, 0.78f);
+
+        // NOTE: InventoryDisplayer calls SetDisplay() BEFORE gameObject.SetActive(true), so Unity
+        // fires InventoryBlock.Start() a second time on frame 1 (which calls lockedImage.SetActive(false)).
+        // Using our own dedicated overlay child AND patching both SetDisplay and Start ensures the
+        // gold lock indicator never gets cleared on frame 1.
         [HarmonyPostfix]
         [HarmonyPatch(nameof(InventoryBlock.SetDisplay))]
         private static void PostfixSetDisplay(InventoryBlock __instance, WorldObject _worldObject)
         {
-            if (__instance == null || _worldObject == null || __instance.lockedImage == null)
+            ApplyLockVisual(__instance, _worldObject);
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch("Start")]
+        private static void PostfixStart(InventoryBlock __instance)
+        {
+            if (__instance == null || BlockWorldObjectField == null)
             {
                 return;
             }
 
-            if (_worldObject.GetIsLockedInInventory())
+            WorldObject wo = BlockWorldObjectField.GetValue(__instance) as WorldObject;
+            ApplyLockVisual(__instance, wo);
+        }
+
+        private static void ApplyLockVisual(InventoryBlock block, WorldObject wo)
+        {
+            if (block == null)
             {
-                ResetLockImageColor(__instance.lockedImage);
                 return;
             }
 
-            InventoryDisplayer displayer = __instance.GetComponentInParent<InventoryDisplayer>();
-            Inventory inv = displayer != null && DisplayerInventoryField != null
-                ? DisplayerInventoryField.GetValue(displayer) as Inventory
-                : null;
-
-            if (!InventoryDisplayerAltClickLockPatch.IsLocalPlayerBackpack(inv))
+            bool shouldShowPinned = false;
+            if (wo != null && !wo.GetIsLockedInInventory() && ItemLockStore.IsLocked(wo.GetId()))
             {
-                ResetLockImageColor(__instance.lockedImage);
-                return;
+                InventoryDisplayer displayer = block.GetComponentInParent<InventoryDisplayer>();
+                Inventory inv = displayer != null && DisplayerInventoryField != null
+                    ? DisplayerInventoryField.GetValue(displayer) as Inventory
+                    : null;
+                shouldShowPinned = InventoryDisplayerAltClickLockPatch.IsLocalPlayerBackpack(inv);
             }
 
-            if (ItemLockStore.IsLocked(_worldObject.GetId()))
+            Transform existingOverlay = block.transform.Find(OverlayObjectName);
+            if (!shouldShowPinned)
             {
-                // Keep item icon at full brightness (still usable/consumable), and show a
-                // crisp gold-tinted native lock badge so pinned items stand out from vanilla locks.
-                __instance.lockedImage.SetActive(true);
-                SetLockImageColor(__instance.lockedImage, PinnedLockTint);
-                if (__instance.groupImage != null)
+                if (existingOverlay != null)
                 {
-                    __instance.groupImage.color = Color.white;
+                    existingOverlay.gameObject.SetActive(false);
                 }
+
+                return;
             }
-            else
+
+            GameObject overlayGo = existingOverlay != null
+                ? existingOverlay.gameObject
+                : CreateOverlay(block);
+
+            overlayGo.SetActive(true);
+            overlayGo.transform.SetAsLastSibling();
+
+            // Keep item icon at full brightness so pinned items stay clearly usable/eatable.
+            if (block.groupImage != null)
             {
-                ResetLockImageColor(__instance.lockedImage);
+                block.groupImage.color = Color.white;
             }
         }
 
-        private static void SetLockImageColor(GameObject lockGo, Color color)
+        private static GameObject CreateOverlay(InventoryBlock block)
         {
-            Image[] images = lockGo.GetComponentsInChildren<Image>(includeInactive: true);
-            for (int i = 0; i < images.Length; i++)
-            {
-                if (images[i] != null)
-                {
-                    images[i].color = color;
-                }
-            }
+            var overlay = new GameObject(OverlayObjectName, typeof(RectTransform));
+            overlay.transform.SetParent(block.transform, worldPositionStays: false);
+
+            RectTransform rootRect = overlay.GetComponent<RectTransform>();
+            rootRect.anchorMin = Vector2.zero;
+            rootRect.anchorMax = Vector2.one;
+            rootRect.offsetMin = Vector2.zero;
+            rootRect.offsetMax = Vector2.zero;
+
+            // Crisp 3px gold frame border around the locked slot (non-raycast-blocking).
+            const float thickness = 3f;
+            AddBorderStrip(overlay.transform, "BorderTop", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -thickness), Vector2.zero);
+            AddBorderStrip(overlay.transform, "BorderBottom", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, thickness));
+            AddBorderStrip(overlay.transform, "BorderLeft", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(thickness, 0f));
+            AddBorderStrip(overlay.transform, "BorderRight", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-thickness, 0f), Vector2.zero);
+
+            // Top-left dark badge backing + native padlock sprite in gold.
+            var badgeBg = new GameObject("BadgeBacking", typeof(RectTransform), typeof(Image));
+            badgeBg.transform.SetParent(overlay.transform, worldPositionStays: false);
+            RectTransform bgRect = badgeBg.GetComponent<RectTransform>();
+            bgRect.anchorMin = new Vector2(0f, 1f);
+            bgRect.anchorMax = new Vector2(0f, 1f);
+            bgRect.pivot = new Vector2(0f, 1f);
+            bgRect.anchoredPosition = new Vector2(4f, -4f);
+            bgRect.sizeDelta = new Vector2(24f, 24f);
+
+            Image bgImage = badgeBg.GetComponent<Image>();
+            bgImage.color = BadgeBackingColor;
+            bgImage.raycastTarget = false;
+
+            Sprite lockSprite = ResolveNativeLockSprite(block);
+            var iconGo = new GameObject("LockIcon", typeof(RectTransform), typeof(Image));
+            iconGo.transform.SetParent(badgeBg.transform, worldPositionStays: false);
+            RectTransform iconRect = iconGo.GetComponent<RectTransform>();
+            iconRect.anchorMin = new Vector2(0.12f, 0.12f);
+            iconRect.anchorMax = new Vector2(0.88f, 0.88f);
+            iconRect.offsetMin = Vector2.zero;
+            iconRect.offsetMax = Vector2.zero;
+
+            Image iconImage = iconGo.GetComponent<Image>();
+            iconImage.sprite = lockSprite;
+            iconImage.preserveAspect = true;
+            iconImage.color = PinnedGoldColor;
+            iconImage.raycastTarget = false;
+
+            return overlay;
         }
 
-        private static void ResetLockImageColor(GameObject lockGo)
+        private static void AddBorderStrip(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax)
         {
-            SetLockImageColor(lockGo, Color.white);
+            var strip = new GameObject(name, typeof(RectTransform), typeof(Image));
+            strip.transform.SetParent(parent, worldPositionStays: false);
+
+            RectTransform rect = strip.GetComponent<RectTransform>();
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.offsetMin = offsetMin;
+            rect.offsetMax = offsetMax;
+
+            Image img = strip.GetComponent<Image>();
+            img.color = PinnedGoldColor;
+            img.raycastTarget = false;
+        }
+
+        private static Sprite ResolveNativeLockSprite(InventoryBlock block)
+        {
+            if (block.lockedImage != null)
+            {
+                Image img = block.lockedImage.GetComponentInChildren<Image>(includeInactive: true);
+                if (img != null && img.sprite != null)
+                {
+                    return img.sprite;
+                }
+            }
+
+            if (block.lockBigIcon != null && block.lockBigIcon.sprite != null)
+            {
+                return block.lockBigIcon.sprite;
+            }
+
+            return null;
         }
     }
 }

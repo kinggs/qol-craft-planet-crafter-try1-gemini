@@ -35,9 +35,13 @@
     - Verified consumable reserve keeps 1 of each consumable kind and deposits extras.
     - Verified **Options → QoL-Craft** tab renders real checkboxes, live slider readouts, and live `STATUS` header (`0.1.0+b7.9443248`).
     - Verified bare `private` locker exclusion (without brackets) and `RequireLineOfSight = false` around corners.
+    - Verified **`0.1.0+b8.285c5b2`** on `QolTest-1`:
+      - Verified **20m reach** & scrollable **Options → QoL-Craft** menu (`contentTemplate=Scroll View Game`).
+      - Verified **Asymmetric Producer Pull** live: ran outside to Water Collector with 0 water → `G` restocked Water bottle (`0.69 ms`), subsequent `G` did not push Water back into the collector (`0.14 ms`), and reported `No matching lockers in reach (low stock: Oxygen x1)`.
+      - Verified **`Alt+Click` lock/unlock** live: locked 1 Iron → `G` kept the locked Iron while depositing other items & restocking Oxygen (`0.39 ms`); unlocked Iron → `G` deposited it (`0.30 ms`).
+      - Caught visual bug via Screenshot 1: `InventoryDisplayer.SetInventoryBlocks` calls `SetDisplay()` before `gameObject.SetActive(true)`, so Unity's frame-1 `InventoryBlock.Start()` cleared `lockedImage`. Fixed with a dedicated `QolCraftLockOverlay` (gold slot border + top-left gold padlock badge) applied in both `SetDisplay` and `Start`.
 - **Pending (interactive / live playtests on `QolTest-1` save clone):**
-  - Live solo test of **20m default reach & 1–100m slider** + scrollable **Options → QoL-Craft** tab
-  - Live solo test of **Bidirectional Restock** (pulling Water from `WaterCollector1` / `MachineAutoCrafter` and best-quality Food first, while never pushing into producers)
-  - Live solo test of **`Alt+Click` item lock** (gold lock badge, survives `G` deposit, unlocks cleanly, counts toward consumable stock)
-  - Vanilla save/reload check (`DOORSTOP_DISABLE=1`)
+  - Visually confirm the new gold border + corner padlock indicator on `Alt+Click` locked backpack items
+  - Verify quality-hierarchy food selection live (e.g., carry Eggplant + High Quality Food, or empty food near lockers holding both Eggplant & Beans/High Quality Food)
+  - Verify `Alt+Click` lock persistence across save/reload, plus vanilla save/reload check (`DOORSTOP_DISABLE=1`)
   - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race — deferred until a co-op session is available)
