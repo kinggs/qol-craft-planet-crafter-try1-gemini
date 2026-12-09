@@ -49,7 +49,7 @@ make install
 4. Watch the native HUD notification confirm deposited count, destination lockers, and any full/busy leftovers.
 
 ### 4. Configure
-After the first launch, edit:
+Open **Options → QoL** in-game (from either the Main Menu or Pause menu) to view live **Build & Co-op Sync status** and toggle/adjust Quick Deposit settings live — or edit:
 ```text
 <The Planet Crafter>/BepInEx/config/com.kinggs.qolcraft.planetcrafter.cfg
 ```

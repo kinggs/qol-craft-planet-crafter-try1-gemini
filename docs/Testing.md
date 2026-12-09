@@ -25,7 +25,7 @@
 - **Game Build:** `v2.104`, Steam Build ID `26411416` (Steam App `1284190`, Unity `6000.3.2.11106207`, Linux/Proton Experimental + BepInEx `5.4.23.6` `win_x64`)
 - **Confirmed:**
   - Static assembly inspection (`Assembly-CSharp.dll`, `Unity.Netcode.Runtime.dll`)
-  - Pure-logic NUnit suite (`make test` — 21 tests passing in ~25 ms, zero game DLLs)
+  - Pure-logic NUnit suite (`make test` — 23 tests passing in ~26 ms, zero game DLLs, including `InputGuard` and `SessionStatusFormatter`)
   - `Release` build with `-warnaserror` (`make build`)
   - Package build & POSIX zip hygiene verification (`make package`)
   - Proton boot & live solo in-game tests (Kenny, `v2.104` / Build `26411416`, Arch/Omarchy + Hyprland + Proton Experimental + BepInEx `5.4.23.6`):
@@ -35,5 +35,6 @@
     - Verified **typing mode** (Chat / locker rename) does not trigger `G`.
     - UX finding from solo play: default `RequireLineOfSight = true` felt overly restrictive compared to vanilla `MachineAutoCrafter` (which uses `Physics.OverlapSphereNonAlloc` without wall raycasts) → flipped default to `RequireLineOfSight = false`.
 - **Pending (interactive / live playtests):**
-  - Solo/host checks: `[private]` locker exclusion (re-test), reach with `RequireLineOfSight = false`, consumable reserve (keep 1 per kind), and vanilla save/reload check
+  - Native **Options → QoL** tab layout, live `STATUS` build/sync header, and live toggle/slider persistence in-game
+  - Solo/host checks: `[private]` locker exclusion (re-test), reach with `RequireLineOfSight = false`, consumable reserve (keep 1 per kind), `DebugLogging` scan-timing log output, and vanilla save/reload check
   - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race — deferred until a co-op session is available)

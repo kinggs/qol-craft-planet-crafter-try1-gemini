@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
 using HarmonyLib;
 using QolCraftPlanetCrafter.Logic;
@@ -11,6 +13,9 @@ namespace QolCraftPlanetCrafter
     {
         private static readonly MethodInfo DirtyInventoryMethod =
             AccessTools.Method(typeof(InventoriesHandler), "DirtyInventory", new[] { typeof(int), typeof(ulong), typeof(bool) });
+
+        private static readonly Action<InventoriesHandler, int, ulong, bool> DirtyInventoryDelegate =
+            CreateDirtyInventoryDelegate();
 
         private static int _suppressedDepth;
 
@@ -76,6 +81,9 @@ namespace QolCraftPlanetCrafter
                     0);
             }
 
+            bool debugLog = Plugin.Settings != null && Plugin.Settings.DebugLogging.Value;
+            Stopwatch sw = debugLog ? Stopwatch.StartNew() : null;
+
             float effectiveReach = DepositPlanner.ResolveEffectiveReach(
                 hostPolicy,
                 requestOptions != null ? requestOptions.RequestedReachMeters : hostPolicy.MaxReachMeters);
@@ -86,17 +94,10 @@ namespace QolCraftPlanetCrafter
                 requesterClientId,
                 effectiveReach,
                 hostPolicy.RequireLineOfSight,
-                privateTag);
+                privateTag,
+                out ContainerScanStats scanStats);
 
             DepositPlanResult plan = DepositPlanner.Plan(backpackSnapshot, containerSnapshots, hostPolicy, requestOptions);
-
-            if (Plugin.Settings != null && Plugin.Settings.DebugLogging.Value)
-            {
-                Plugin.Log.LogInfo(
-                    $"[QuickDeposit] client={requesterClientId} op={operationId} reach={effectiveReach:0.0}m "
-                    + $"backpack={backpackSnapshot.Count} containers={containerSnapshots.Count} "
-                    + $"planned={plan.DepositedCount} full={plan.BlockedByFull.Count} busy={plan.BlockedByBusy.Count}");
-            }
 
             int actualDeposited = 0;
             var touchedInventories = new HashSet<int>();
@@ -153,6 +154,16 @@ namespace QolCraftPlanetCrafter
                 _suppressedDepth--;
             }
 
+            if (debugLog && sw != null)
+            {
+                sw.Stop();
+                Plugin.Log.LogInfo(
+                    $"[QuickDeposit] client={requesterClientId} op={operationId} reach={effectiveReach:0.0}m los={hostPolicy.RequireLineOfSight} "
+                    + $"worldObjects={scanStats.ConstructedTotal} inRange={scanStats.InRangeCandidates} eligible={scanStats.EligibleNonEmpty} "
+                    + $"backpack={backpackSnapshot.Count} deposited={actualDeposited} lockers={touchedInventories.Count} "
+                    + $"fullGroups={plan.BlockedByFull.Count} busyGroups={plan.BlockedByBusy.Count} elapsed={sw.Elapsed.TotalMilliseconds:0.00}ms");
+            }
+
             return new QuickDepositResponseMessage(
                 operationId,
                 QuickDepositResponseStatus.Ok,
@@ -164,16 +175,43 @@ namespace QolCraftPlanetCrafter
                 plan.ProtectedCount);
         }
 
+        private static Action<InventoriesHandler, int, ulong, bool> CreateDirtyInventoryDelegate()
+        {
+            if (DirtyInventoryMethod == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return (Action<InventoriesHandler, int, ulong, bool>)Delegate.CreateDelegate(
+                    typeof(Action<InventoriesHandler, int, ulong, bool>),
+                    null,
+                    DirtyInventoryMethod);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private static void FlushDirtyInventory(int inventoryId)
         {
-            if (DirtyInventoryMethod == null || InventoriesHandler.Instance == null)
+            InventoriesHandler instance = InventoriesHandler.Instance;
+            if (instance == null)
             {
                 return;
             }
 
             // ignoreEditingClient: true ensures every watcher (including the requesting guest's
             // watched backpack) receives the authoritative snapshot via native DirtyInventoryClientRpc.
-            DirtyInventoryMethod.Invoke(InventoriesHandler.Instance, new object[] { inventoryId, 0uL, true });
+            if (DirtyInventoryDelegate != null)
+            {
+                DirtyInventoryDelegate(instance, inventoryId, 0uL, true);
+                return;
+            }
+
+            DirtyInventoryMethod?.Invoke(instance, new object[] { inventoryId, 0uL, true });
         }
     }
 }

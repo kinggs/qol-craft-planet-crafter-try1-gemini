@@ -78,6 +78,24 @@ namespace QolCraftPlanetCrafter.Logic
                 .Select(c => new ContainerState(c))
                 .ToList();
 
+            // Index containers by held GroupHash while preserving nearest-first order.
+            // Each backpack item only inspects containers that actually hold its group.
+            var containersByGroup = new Dictionary<int, List<ContainerState>>();
+            for (int cIdx = 0; cIdx < communalContainers.Count; cIdx++)
+            {
+                ContainerState container = communalContainers[cIdx];
+                foreach (int groupHash in container.HeldGroups)
+                {
+                    if (!containersByGroup.TryGetValue(groupHash, out List<ContainerState> list))
+                    {
+                        list = new List<ContainerState>(2);
+                        containersByGroup[groupHash] = list;
+                    }
+
+                    list.Add(container);
+                }
+            }
+
             var consumableKeptCounts = new Dictionary<ConsumableReserveKind, int>();
             var transfers = new List<PlannedTransfer>();
             var touchedContainers = new HashSet<int>();
@@ -117,29 +135,27 @@ namespace QolCraftPlanetCrafter.Logic
                 bool hasMatchingBusyWithSpace = false;
                 bool hasAnyMatchingContainer = false;
 
-                foreach (ContainerState container in communalContainers)
+                if (containersByGroup.TryGetValue(item.GroupHash, out List<ContainerState> matchingContainers))
                 {
-                    if (!container.ContainsGroup(item.GroupHash))
+                    hasAnyMatchingContainer = matchingContainers.Count > 0;
+                    for (int mIdx = 0; mIdx < matchingContainers.Count; mIdx++)
                     {
-                        continue;
-                    }
-
-                    hasAnyMatchingContainer = true;
-
-                    if (container.Snapshot.IsBusyByOtherPlayer)
-                    {
-                        if (container.RemainingFreeSlots > 0)
+                        ContainerState container = matchingContainers[mIdx];
+                        if (container.Snapshot.IsBusyByOtherPlayer)
                         {
-                            hasMatchingBusyWithSpace = true;
+                            if (container.RemainingFreeSlots > 0)
+                            {
+                                hasMatchingBusyWithSpace = true;
+                            }
+
+                            continue;
                         }
 
-                        continue;
-                    }
-
-                    if (container.RemainingFreeSlots > 0)
-                    {
-                        bestFreeMatch = container;
-                        break;
+                        if (container.RemainingFreeSlots > 0)
+                        {
+                            bestFreeMatch = container;
+                            break;
+                        }
                     }
                 }
 
@@ -213,8 +229,7 @@ namespace QolCraftPlanetCrafter.Logic
 
         private sealed class ContainerState
         {
-            private readonly HashSet<int> _heldGroups;
-
+            public HashSet<int> HeldGroups { get; }
             public ContainerSnapshot Snapshot { get; }
             public int RemainingFreeSlots { get; set; }
 
@@ -222,12 +237,7 @@ namespace QolCraftPlanetCrafter.Logic
             {
                 Snapshot = snapshot;
                 RemainingFreeSlots = snapshot.FreeSlots;
-                _heldGroups = new HashSet<int>(snapshot.ItemGroupHashes);
-            }
-
-            public bool ContainsGroup(int groupHash)
-            {
-                return _heldGroups.Contains(groupHash);
+                HeldGroups = new HashSet<int>(snapshot.ItemGroupHashes);
             }
         }
 

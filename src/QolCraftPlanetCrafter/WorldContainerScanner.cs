@@ -9,22 +9,53 @@ using UnityEngine;
 
 namespace QolCraftPlanetCrafter
 {
+    internal readonly struct ContainerScanStats
+    {
+        public int ConstructedTotal { get; }
+        public int InRangeCandidates { get; }
+        public int EligibleNonEmpty { get; }
+
+        public ContainerScanStats(int constructedTotal, int inRangeCandidates, int eligibleNonEmpty)
+        {
+            ConstructedTotal = constructedTotal;
+            InRangeCandidates = inRangeCandidates;
+            EligibleNonEmpty = eligibleNonEmpty;
+        }
+    }
+
     internal static class WorldContainerScanner
     {
+        private const float ColliderBoundsMarginMeters = 3.0f;
+
         private static readonly FieldInfo WatchersField =
             AccessTools.Field(typeof(InventoriesHandler), "_clientInventoryWatchers");
 
+        // Prefab-level storage eligibility is invariant per Group.stableHashCode.
+        // Caching avoids 19 Unity GetComponentInChildren hierarchy walks per container on every deposit.
+        private static readonly Dictionary<int, bool> PrefabStorageEligibilityCache = new Dictionary<int, bool>();
+
+        private static InventoriesHandler _cachedWatchersOwner;
+        private static Dictionary<int, Dictionary<ulong, uint>> _cachedWatchersMap;
         private static int _losLayerMask;
+
+        public static void ClearCaches()
+        {
+            PrefabStorageEligibilityCache.Clear();
+            _cachedWatchersOwner = null;
+            _cachedWatchersMap = null;
+        }
 
         public static List<BackpackItemSnapshot> SnapshotBackpack(Inventory backpack)
         {
-            var result = new List<BackpackItemSnapshot>();
             if (backpack == null)
             {
-                return result;
+                return new List<BackpackItemSnapshot>(0);
             }
 
             ReadOnlyCollection<WorldObject> items = backpack.GetInsideWorldObjects();
+            var result = new List<BackpackItemSnapshot>(items.Count);
+            var groupNameCache = new Dictionary<int, string>(items.Count);
+
             for (int i = 0; i < items.Count; i++)
             {
                 WorldObject wo = items[i];
@@ -47,10 +78,16 @@ namespace QolCraftPlanetCrafter
                     consumableKind = MapConsumableKind(groupItem.GetUsableType());
                 }
 
-                string displayName = SafeGroupName(group);
+                int hash = group.stableHashCode;
+                if (!groupNameCache.TryGetValue(hash, out string displayName))
+                {
+                    displayName = SafeGroupName(group);
+                    groupNameCache[hash] = displayName;
+                }
+
                 result.Add(new BackpackItemSnapshot(
                     wo.GetId(),
-                    group.stableHashCode,
+                    hash,
                     group.GetId(),
                     displayName,
                     wo.GetIsLockedInInventory(),
@@ -66,11 +103,13 @@ namespace QolCraftPlanetCrafter
             ulong requesterClientId,
             float maxReachMeters,
             bool requireLineOfSight,
-            string privateTag)
+            string privateTag,
+            out ContainerScanStats stats)
         {
-            var results = new List<ContainerSnapshot>();
+            var results = new List<ContainerSnapshot>(16);
             if (player == null || WorldObjectsHandler.Instance == null || InventoriesHandler.Instance == null)
             {
+                stats = default;
                 return results;
             }
 
@@ -82,18 +121,45 @@ namespace QolCraftPlanetCrafter
             Vector3 playerPosition = player.transform.position;
             Vector3 eyeOrigin = playerPosition + new Vector3(0f, 1.6f, 0f);
             float maxReachSq = maxReachMeters * maxReachMeters;
+            float preCullReach = maxReachMeters + ColliderBoundsMarginMeters;
+            float preCullReachSq = preCullReach * preCullReach;
 
             Dictionary<int, Dictionary<ulong, uint>> watchers = GetWatchersMap();
             HashSet<WorldObject> constructed = WorldObjectsHandler.Instance.GetConstructedWorldObjects();
+            int constructedTotal = constructed.Count;
+            int inRangeCandidates = 0;
 
             foreach (WorldObject wo in constructed)
             {
-                if (wo == null || !wo.GetIsPlaced() || !wo.HasLinkedInventory())
+                if (wo == null || !wo.HasLinkedInventory() || !wo.GetIsPlaced())
                 {
                     continue;
                 }
 
                 if (currentPlanetHash != 0 && wo.GetPlanetHash() != 0 && wo.GetPlanetHash() != currentPlanetHash)
+                {
+                    continue;
+                }
+
+                // Fast struct-only distance pre-cull before touching any Unity GameObject or Collider.
+                Vector3 woPos = wo.GetPosition();
+                float rootDistSq = (woPos - playerPosition).sqrMagnitude;
+                if (rootDistSq > preCullReachSq)
+                {
+                    continue;
+                }
+
+                inRangeCandidates++;
+
+                Inventory inv = InventoriesHandler.Instance.GetInventoryById(wo.GetLinkedInventoryId());
+                if (inv == null || inv.IsEmpty())
+                {
+                    // Quick Deposit only stacks into lockers already holding a matching item;
+                    // empty lockers can never match and do not need snapshots or raycasts.
+                    continue;
+                }
+
+                if (inv.GetAuthorizedGroups() != null && inv.GetAuthorizedGroups().Count > 0)
                 {
                     continue;
                 }
@@ -104,34 +170,43 @@ namespace QolCraftPlanetCrafter
                     continue;
                 }
 
-                Vector3 targetCenter = ResolveContainerPoint(go, wo.GetPosition());
-                float distSq = (targetCenter - eyeOrigin).sqrMagnitude;
-                if (distSq > maxReachSq)
+                if (!IsCommunalStoragePrefab(wo, go))
                 {
-                    // Also check distance from player root position so tall lockers near feet are not clipped.
-                    float rootDistSq = (wo.GetPosition() - playerPosition).sqrMagnitude;
-                    if (rootDistSq > maxReachSq)
+                    continue;
+                }
+
+                float distSq = rootDistSq;
+                Vector3 targetCenter = default;
+                bool hasTargetCenter = false;
+
+                // Only query Collider bounds if strict LOS is requested or the object sits in the
+                // [maxReach, maxReach + margin] boundary shell.
+                if (requireLineOfSight || rootDistSq > maxReachSq)
+                {
+                    targetCenter = ResolveContainerPoint(go, woPos);
+                    hasTargetCenter = true;
+                    float eyeDistSq = (targetCenter - eyeOrigin).sqrMagnitude;
+                    if (eyeDistSq <= maxReachSq)
+                    {
+                        distSq = eyeDistSq;
+                    }
+                    else if (rootDistSq > maxReachSq)
                     {
                         continue;
                     }
-
-                    distSq = rootDistSq;
                 }
 
-                Inventory inv = InventoriesHandler.Instance.GetInventoryById(wo.GetLinkedInventoryId());
-                if (inv == null)
+                if (requireLineOfSight)
                 {
-                    continue;
-                }
+                    if (!hasTargetCenter)
+                    {
+                        targetCenter = ResolveContainerPoint(go, woPos);
+                    }
 
-                if (!IsCommunalStorageContainer(wo, go, inv))
-                {
-                    continue;
-                }
-
-                if (requireLineOfSight && !HasClearLineOfSight(eyeOrigin, go, targetCenter))
-                {
-                    continue;
+                    if (!HasClearLineOfSight(eyeOrigin, go, targetCenter))
+                    {
+                        continue;
+                    }
                 }
 
                 string label = wo.GetText() ?? string.Empty;
@@ -160,21 +235,31 @@ namespace QolCraftPlanetCrafter
                     hashes));
             }
 
+            stats = new ContainerScanStats(constructedTotal, inRangeCandidates, results.Count);
             return results;
         }
 
-        private static bool IsCommunalStorageContainer(WorldObject wo, GameObject go, Inventory inv)
+        private static bool IsCommunalStoragePrefab(WorldObject wo, GameObject go)
         {
-            if (!(wo.GetGroup() is GroupConstructible))
+            Group group = wo.GetGroup();
+            if (!(group is GroupConstructible))
             {
                 return false;
             }
 
-            if (inv.GetAuthorizedGroups() != null && inv.GetAuthorizedGroups().Count > 0)
+            int groupHash = group.stableHashCode;
+            if (PrefabStorageEligibilityCache.TryGetValue(groupHash, out bool cached))
             {
-                return false;
+                return cached;
             }
 
+            bool eligible = InspectPrefabStorageEligibility(go);
+            PrefabStorageEligibilityCache[groupHash] = eligible;
+            return eligible;
+        }
+
+        private static bool InspectPrefabStorageEligibility(GameObject go)
+        {
             ActionOpenable openable = go.GetComponentInChildren<ActionOpenable>(includeInactive: true);
             if (openable == null || openable.notAContainer || openable.uiType != DataConfig.UiType.Container)
             {
@@ -204,13 +289,10 @@ namespace QolCraftPlanetCrafter
                 return false;
             }
 
-            if (HasComponentInHierarchy<InventoryAuthorizedGroups>(go))
+            InventoryAuthorizedGroups auth = go.GetComponentInChildren<InventoryAuthorizedGroups>(includeInactive: true);
+            if (auth != null && auth.GetAuthorizedGroups() != null && auth.GetAuthorizedGroups().Count > 0)
             {
-                InventoryAuthorizedGroups auth = go.GetComponentInChildren<InventoryAuthorizedGroups>(includeInactive: true);
-                if (auth != null && auth.GetAuthorizedGroups() != null && auth.GetAuthorizedGroups().Count > 0)
-                {
-                    return false;
-                }
+                return false;
             }
 
             return true;
@@ -274,12 +356,20 @@ namespace QolCraftPlanetCrafter
 
         private static Dictionary<int, Dictionary<ulong, uint>> GetWatchersMap()
         {
-            if (WatchersField == null || InventoriesHandler.Instance == null)
+            InventoriesHandler instance = InventoriesHandler.Instance;
+            if (WatchersField == null || instance == null)
             {
                 return null;
             }
 
-            return WatchersField.GetValue(InventoriesHandler.Instance) as Dictionary<int, Dictionary<ulong, uint>>;
+            if (ReferenceEquals(_cachedWatchersOwner, instance) && _cachedWatchersMap != null)
+            {
+                return _cachedWatchersMap;
+            }
+
+            _cachedWatchersOwner = instance;
+            _cachedWatchersMap = WatchersField.GetValue(instance) as Dictionary<int, Dictionary<ulong, uint>>;
+            return _cachedWatchersMap;
         }
 
         private static bool IsWatchedByAnotherClient(

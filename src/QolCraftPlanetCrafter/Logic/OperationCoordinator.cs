@@ -144,6 +144,8 @@ namespace QolCraftPlanetCrafter.Logic
 
         private const int MaxCachedOpsPerPeer = 16;
 
+        public int KnownPeerCount => _knownPeers.Count;
+
         public void RegisterPeer(ulong clientId, string displayVersion)
         {
             _knownPeers[clientId] = displayVersion ?? string.Empty;

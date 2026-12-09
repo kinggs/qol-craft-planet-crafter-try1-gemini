@@ -24,6 +24,54 @@ namespace QolCraftPlanetCrafter
 
         public static ClientOperationState Client => ClientState;
 
+        public static SessionStatusSnapshot GetStatusSnapshot()
+        {
+            ModConfig settings = Plugin.Settings;
+            string hotkey = settings != null ? settings.ResolveHotkey().ToString() : "G";
+            string privateTag = settings != null ? settings.PrivateLockerTag.Value : ContainerFilter.DefaultPrivateTag;
+            QuickDepositPolicy localHostPolicy = settings != null ? settings.BuildHostPolicy() : QuickDepositPolicy.Default;
+
+            NetworkManager nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsListening)
+            {
+                return new SessionStatusSnapshot(
+                    BuildMetadata.DisplayVersion,
+                    Application.version,
+                    SessionRole.MainMenu,
+                    PeerHandshakeState.Disconnected,
+                    string.Empty,
+                    0,
+                    localHostPolicy,
+                    hotkey,
+                    privateTag);
+            }
+
+            if (nm.IsServer)
+            {
+                return new SessionStatusSnapshot(
+                    BuildMetadata.DisplayVersion,
+                    Application.version,
+                    SessionRole.SoloOrHost,
+                    PeerHandshakeState.Disconnected,
+                    string.Empty,
+                    HostRegistry.KnownPeerCount,
+                    localHostPolicy,
+                    hotkey,
+                    privateTag);
+            }
+
+            return new SessionStatusSnapshot(
+                BuildMetadata.DisplayVersion,
+                Application.version,
+                SessionRole.Guest,
+                ClientState.HandshakeState,
+                ClientState.HostDisplayVersion,
+                0,
+                ClientState.HostPolicy,
+                hotkey,
+                privateTag);
+        }
+
         public static void RegisterIfNeeded()
         {
             NetworkManager nm = NetworkManager.Singleton;
@@ -80,6 +128,7 @@ namespace QolCraftPlanetCrafter
             _shownVanillaHostNotice = false;
             HostRegistry.ClearAll();
             ClientState.ResetSession();
+            WorldContainerScanner.ClearCaches();
         }
 
         public static void Tick()
@@ -109,17 +158,18 @@ namespace QolCraftPlanetCrafter
             double now = Time.unscaledTime;
             if (ClientState.ShouldRetryHello(now))
             {
+                Plugin.Log.LogInfo($"[Coop] Retrying Hello handshake with host (version={BuildMetadata.DisplayVersion}).");
                 SendClientHello();
             }
 
             if (ClientState.PollHandshakeTimeout(now))
             {
-                Plugin.Log.LogInfo("No QoL Craft HelloAck received from host; assuming vanilla host.");
+                Plugin.Log.LogInfo("[Coop] No QoL Craft HelloAck received from host; assuming vanilla host.");
             }
 
             if (ClientState.PollOperationTimeout(now))
             {
-                Plugin.Log.LogWarning("Quick Deposit request timed out waiting for host response.");
+                Plugin.Log.LogWarning("[QuickDeposit] Guest request timed out waiting for host response.");
                 QuickDepositController.ShowToast("Quick Deposit timed out waiting for host");
             }
         }
@@ -312,6 +362,7 @@ namespace QolCraftPlanetCrafter
                 response.UnmatchedCount,
                 response.ProtectedCount);
 
+            Plugin.Log.LogInfo($"[QuickDeposit] Guest op={response.OperationId}: {summary}");
             QuickDepositController.ShowToast(summary);
         }
 

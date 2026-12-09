@@ -7,6 +7,9 @@ namespace QolCraftPlanetCrafter
 {
     internal sealed class ModConfig
     {
+        private readonly ConfigFile _configFile;
+        private Key _cachedHotkey = Key.G;
+
         public ConfigEntry<bool> Enabled { get; }
         public ConfigEntry<string> QuickDepositKey { get; }
         public ConfigEntry<float> HostMaxReachMeters { get; }
@@ -20,6 +23,8 @@ namespace QolCraftPlanetCrafter
 
         public ModConfig(ConfigFile config)
         {
+            _configFile = config;
+
             Enabled = config.Bind(
                 "QuickDeposit",
                 "Enabled",
@@ -87,6 +92,14 @@ namespace QolCraftPlanetCrafter
                 "DebugLogging",
                 false,
                 "Log detailed container scan and transfer diagnostics to BepInEx/LogOutput.log.");
+
+            RefreshCachedHotkey();
+            QuickDepositKey.SettingChanged += OnHotkeySettingChanged;
+        }
+
+        public void Save()
+        {
+            _configFile?.Save();
         }
 
         public QuickDepositPolicy BuildHostPolicy()
@@ -108,12 +121,24 @@ namespace QolCraftPlanetCrafter
 
         public Key ResolveHotkey()
         {
+            return _cachedHotkey;
+        }
+
+        private void OnHotkeySettingChanged(object sender, EventArgs args)
+        {
+            RefreshCachedHotkey();
+        }
+
+        private void RefreshCachedHotkey()
+        {
             if (Enum.TryParse(QuickDepositKey.Value?.Trim(), ignoreCase: true, out Key parsed) && parsed != Key.None)
             {
-                return parsed;
+                _cachedHotkey = parsed;
             }
-
-            return Key.G;
+            else
+            {
+                _cachedHotkey = Key.G;
+            }
         }
     }
 }
