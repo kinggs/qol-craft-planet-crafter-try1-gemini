@@ -6,9 +6,9 @@
 
 ---
 
-## 1. Decision Tally (Conflicts & Tradeoffs Requiring Kenny's Ruling)
+## 1. Decision Tally (ALL APPROVED by Kenny on 2026-12-10)
 
-Every item below is a real conflict or gap identified by comparing our Attempt #1 findings line-by-line against `../qol-craft`.
+Every item below was identified by comparing our Attempt #1 findings line-by-line against `../qol-craft`. **Kenny approved all 6 recommended rulings (D1–D6) plus `catalog/reference-implementations.md` on 2026-12-10** ("Love all your recommendations. Lets go with that.").
 
 | # | Conflict / Question | Current `qol-craft` State | Attempt #1 Finding | Recommended Ruling |
 |---|---|---|---|---|
@@ -110,3 +110,28 @@ Mirror the structure of `field-notes/raft-qol.md`, recording:
 | `9443248` | Fix `TMP_Dropdown` hidden-`Toggle` & slider value label bugs in Options tab; match bare `private` locker labels | Pure-logic tests + live solo screenshot (`v2.206`) |
 | `285c5b2` | Bidirectional Target-Stock Restock, Asymmetric Producer Pull (`MachineGenerator`/`MachineAutoCrafter`), Quality Hierarchy (`GetGroupValue()`), `Alt+Click` lock sidecar, `20m`/`100m` reach, Protocol v2 | 32/32 pure-logic tests + live solo (`0.14–0.69 ms`, Water Collector pull & Iron lock verified) |
 | `a5aa85c` | Fix missing lock indicator via dedicated `QolCraftLockOverlay` (gold border + top-left padlock) surviving frame-1 `InventoryBlock.Start()` | 32/32 pure-logic tests + Release build + installed (`0.1.0+b9.a5aa85c`); live visual check pending |
+
+---
+
+## 4. Build Efficiency & `qol-craft` Ergonomics Retrospective (Attempt #1)
+
+Honest review of how fast Attempt #1 went, where `qol-craft` helped vs. created friction, and what concrete upgrades to `qol-craft` will make Attempt #2 dramatically smoother and faster.
+
+### What Accelerated Us (Keep & Amplify)
+1. **Pure-logic linked NUnit suite (`35 ms` feedback loop):** Keeping `Logic/` engine-free with `make verify-and-fix` (~2s) + `make verify` (~3s) let us evolve Milestone 1 Quick Deposit → Bidirectional Restock + Quality Hierarchy + `Alt+Click` Lock + Protocol v2 with **zero regressions and sub-second iteration**.
+2. **Direct assembly inspection upfront (`ICSharpCode.Decompiler` in `/tmp`):** Immediately resolved the authority model (host owns both backpacks and lockers), native busy-locker tracking (`_clientInventoryWatchers`), batched replication (`DirtyInventory`), machine output vs. seed hazards (`MachineGrowerVegetationHarvestable`), `GroupItem.GetGroupValue()`, and `InventoryBlock` UI internals.
+3. **Clear `qol-craft` authority & verification guardrails:** Zero time wasted debating Tier 1/Tier 2 boundaries, opt-in `Hello`/`HelloAck` vanilla-peer safety, or honest claim classification.
+
+### What Slowed Us Down & Caused Rework (5 of 9 Commits Were Preventable Rework)
+
+| Friction / Rework Loop | Root Cause in `qol-craft` / Process | Concrete Fix to Fold Into `qol-craft` |
+|---|---|---|
+| **1. High kickoff context tax (8+ files across 5 dirs)** | Required reading `README`, `AGENTS`, `SKILL`, 3 `references/`, `catalog/`, `architecture/`, `playbook/`, and `field-notes/raft-qol.md`. Because `raft-qol`'s build-stamp + Options `STATUS` header convention was buried in prose, Pass 1 (`1a649bf`) missed it and required a retrofit (`dc6bbf0`). | Add a concise **"Day-1 Milestone 1 Non-Negotiables" checklist** in `references/game-onboarding.md` (8 checkboxes: build stamp `b<N>.<sha>`, live `STATUS` header + native Options tab, `DebugLogging` + `Stopwatch` telemetry, two-speed `Makefile`, test-save clone, loader quirk check, UI allowlist, `catalog/reference-implementations.md`). |
+| **2. Unity 6 black-screen hang + UI allowlist (`c202d17`)** | `qol-craft` had no Unity 6 + BepInEx 5 `HideManagerGameObject = true` warning (headless `-batchmode` passed while GUI hung!), and no explicit UI allowlist guidance (we guessed blanket-blocking all UIs). | Document `HideManagerGameObject = true` (and automate it in install scripts) + headless-vs-GUI evidence limit + Inventory/Container UI allowlist with `TMP_InputField` guard. |
+| **3. Strict LOS & `10m` reach rework (`fc9eb83`, `285c5b2`)** | `catalog/qol-catalog.md:48` prescribed *"wall interaction"*, conflicting with Planet Crafter's vanilla `20m` sphere `MachineAutoCrafter`. Also, bumping a BepInEx config default in code does **not** update an existing `.cfg` file during iterative testing! | Match default reach & LOS to the game's vanilla base-automation scale (D2), and remind agents in `playbook/engineering-playbook.md` to check/update existing live `.cfg` values when changing defaults during testing. |
+| **4. Unity UI cloning & frame-1 lifecycle traps (`9443248`, `a5aa85c`)** | No playbook guidance for Unity UI pitfalls: (a) `TMP_Dropdown` embeds a hidden `Toggle` (cloned checkboxes became `"English"`), (b) slider rows carry dual `TMP_Text`s + `UiSliderFloat`, (c) `SetDisplay()` called before `SetActive(true)` causes frame-1 `Start()` to wipe `lockedImage`. | Add a compact **"Unity UI Patching & Cloning Pitfalls"** callout in `playbook/engineering-playbook.md`. |
+| **5. Ad-hoc assembly inspection & late save protection** | Built a scratch `Inspect.csproj` from scratch to decompile DLLs; didn't back up/clone Kenny's save until mid-session (and hit duplicate `"saveDisplayName"` in Load Game on first clone). | Add a 10-line **"Fast Assembly Inspection Recipe"** (plus the 6 class families to inspect first: Inventory, Player/Input, UI/Options, Network/RPC, Machines/Producers, Save) and make **save backup + clone (updating internal display name)** Step 0 before first live launch. |
+| **6. Missed pre-publish OSS hygiene gate** | `game-onboarding.md` says *"publish when the user asks"* without a pre-publish checklist, so pushing publicly skipped `open-source-repo` / `oss-audit`. | Add an explicit **Pre-Publish Gate** (`gitleaks` / `git log -p` secret & path scan + `oss-audit` / `SECURITY.md` / `.gitattributes` / `LICENSE`) to `playbook/engineering-playbook.md` & `references/game-onboarding.md`. |
+
+### Expected Impact on Attempt #2
+Folding Sections 1, 2, and 4 into `qol-craft` eliminates **all 5 rework loops** encountered in Attempt #1 — turning a 9-commit, multi-day build-and-fix cycle into a clean, 2-to-3-commit first playable delivery with native Options tab, build/sync status, `Stopwatch` telemetry, safe test-save cloning, and bidirectional logistics from day one.
