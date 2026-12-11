@@ -67,7 +67,7 @@ Mirror the structure of `field-notes/raft-qol.md`, recording:
 - Update `STO-5` (Bidirectional Target-Stock Restock, Phase 1 deposit frees slots for Phase 2 restock, data-driven quality/tier hierarchy, progression-optional categories default to `0` per D1).
 - Document **Asymmetric Container Roles** (`CommunalStorage` vs. `ProducerOutput` Pull-Only, drain producers before equal-quality lockers, exclude seed/input machines per D3).
 - Update `STO-6` to accept both `[private]` and bare whole-word `private` (case-insensitive word boundaries per D6).
-- Expand `INV-2` (`Alt+Click` lock): in dynamic list inventories without fixed slot indices, lock by persistent object ID in a local mod sidecar outside game saves (zero save edits), keep item icons full brightness & usable, count locked consumables toward stock targets, and transmit locked IDs in co-op RPCs.
+- Expand `INV-2` (`Alt+Click` lock): in dynamic list inventories without fixed slot indices, lock by persistent object ID in a **per-save** local mod sidecar outside game saves (zero save edits), **flushed on the game's Save hook** (never immediately on click, so quit-without-saving rolls back locks in sync with the save!). Keep item icons full brightness & usable, count locked consumables toward stock targets, transmit locked IDs in co-op RPCs, and document clearly that **instance locks** end on consume/chest-move while **type/category target-stock rules (`STO-5`)** survive consumption.
 - Link `catalog/reference-implementations.md`.
 
 ### D. Updates to `playbook/engineering-playbook.md`
@@ -109,7 +109,7 @@ Mirror the structure of `field-notes/raft-qol.md`, recording:
 | `dc6bbf0` | Hot-path perf optimization (struct pre-cull, prefab cache, open delegate, hotkey cache, `Stopwatch` telemetry) + native Options tab with `STATUS` header | Pure-logic tests + live solo (`0.14–0.19 ms`) |
 | `9443248` | Fix `TMP_Dropdown` hidden-`Toggle` & slider value label bugs in Options tab; match bare `private` locker labels | Pure-logic tests + live solo screenshot (`v2.206`) |
 | `285c5b2` | Bidirectional Target-Stock Restock, Asymmetric Producer Pull (`MachineGenerator`/`MachineAutoCrafter`), Quality Hierarchy (`GetGroupValue()`), `Alt+Click` lock sidecar, `20m`/`100m` reach, Protocol v2 | 32/32 pure-logic tests + live solo (`0.14–0.69 ms`, Water Collector pull & Iron lock verified) |
-| `a5aa85c` | Fix missing lock indicator via dedicated `QolCraftLockOverlay` (gold border + top-left padlock) surviving frame-1 `InventoryBlock.Start()` | 32/32 pure-logic tests + Release build + installed (`0.1.0+b9.a5aa85c`); live visual check pending |
+| `a5aa85c` | Fix missing lock indicator via dedicated `QolCraftLockOverlay` (gold border + top-left padlock) surviving frame-1 `InventoryBlock.Start()` | 32/32 pure-logic tests + Release build + **live solo verified** (`0.1.0+b9.a5aa85c`: gold badge, reload persistence, food quality hierarchy pulling Beans; surfaced sidecar save-sync quirk) |
 
 ---
 

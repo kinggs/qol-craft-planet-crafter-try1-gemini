@@ -40,8 +40,12 @@
       - Verified **Asymmetric Producer Pull** live: ran outside to Water Collector with 0 water → `G` restocked Water bottle (`0.69 ms`), subsequent `G` did not push Water back into the collector (`0.14 ms`), and reported `No matching lockers in reach (low stock: Oxygen x1)`.
       - Verified **`Alt+Click` lock/unlock** live: locked 1 Iron → `G` kept the locked Iron while depositing other items & restocking Oxygen (`0.39 ms`); unlocked Iron → `G` deposited it (`0.30 ms`).
       - Caught visual bug via Screenshot 1: `InventoryDisplayer.SetInventoryBlocks` calls `SetDisplay()` before `gameObject.SetActive(true)`, so Unity's frame-1 `InventoryBlock.Start()` cleared `lockedImage`. Fixed with a dedicated `QolCraftLockOverlay` (gold slot border + top-left gold padlock badge) applied in both `SetDisplay` and `Start`.
-- **Pending (interactive / live playtests on `QolTest-1` save clone):**
-  - Visually confirm the new gold border + corner padlock indicator on `Alt+Click` locked backpack items
-  - Verify quality-hierarchy food selection live (e.g., carry Eggplant + High Quality Food, or empty food near lockers holding both Eggplant & Beans/High Quality Food)
-  - Verify `Alt+Click` lock persistence across save/reload, plus vanilla save/reload check (`DOORSTOP_DISABLE=1`)
+    - Verified **`0.1.0+b9.a5aa85c`** on `QolTest-1` (final Attempt #1 solo test):
+      - Confirmed **gold border + top-left padlock** renders cleanly on `Alt+Click` locked items and survives save + reload.
+      - Confirmed **food quality hierarchy** live: clearing food from backpack and pressing `G` pulled **Beans** (higher food value).
+      - **Important sidecar-lock UX findings surfaced for `qol-craft`:**
+        1. **Quit-without-saving desync:** Because locks write immediately to the local sidecar (`com.kinggs.qolcraft.planetcrafter.locks.txt`) rather than on game save, locking an item and quitting *without saving* still leaves that `WorldObjectId` locked on reload. Future runs should scope sidecar state **per save** and flush on the game's Save hook.
+        2. **Instance lock vs. target-stock rule:** Locking by `WorldObjectId` naturally disappears when the item is consumed (destroyed) or moved into a chest; surviving consumption/storage requires a category/item-type target-stock rule (`STO-5`), not an instance lock (`INV-2`).
+- **Pending (deferred — Attempt #1 complete for solo):**
+  - Vanilla save/reload check (`DOORSTOP_DISABLE=1`)
   - Live co-op matrix (modded host + modded guest, modded host + vanilla guest, vanilla host + modded guest, busy-locker skip, and 3-player last-slot contention race — deferred until a co-op session is available)
