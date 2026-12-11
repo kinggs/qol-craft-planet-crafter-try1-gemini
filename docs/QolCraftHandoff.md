@@ -93,7 +93,24 @@ Mirror the structure of `field-notes/raft-qol.md`, recording:
 
 ### G. Updates to `CREDITS.md` and `README.md`
 - `CREDITS.md`: Add *Inventory Profiles Next* (`blackd/Inventory-Profiles`, AGPL-3.0, design study only) and *The Planet Crafter Mods* (`akarnokd/ThePlanetCrafterMods`, Apache-2.0, ecosystem awareness only) + clarify *QuickStackStore* (`Goldenrevolver/QuickStackStore`, MIT).
-- `README.md`: Add `catalog/reference-implementations.md` and `field-notes/planet-crafter-try1.md` to the Repository Map, and update Stage 0 → Stage 1 status per Ruling D4.
+- `README.md`: Add `catalog/reference-implementations.md`, `playbook/live-testing-guide.md`, and `field-notes/planet-crafter-try1.md` to the Repository Map, and update Stage 0 → Stage 1 status per Ruling D4.
+
+### H. New File: `playbook/live-testing-guide.md` *(Requested by Kenny, 2026-12-11)*
+Reusable, versioned **Manual Playtest & Multi-Agent Evaluation Protocol** (linked from `README.md`, `AGENTS.md`, `playbook/engineering-playbook.md`, and `.agents/skills/qol-mod-engineering/references/verification-and-evidence.md` so the skill stays lean). Covers:
+1. **Step 0 — Pre-Flight & Save Safety:** Back up main save offline, clone a dedicated test save (updating internal display name e.g. `"saveDisplayName"`), verify loader config (e.g., `HideManagerGameObject = true` on Unity 6 + BepInEx 5), and ensure `BepInEx/plugins/` contains only the single build under test (clean uninstall commands between builds).
+2. **Stage A — Boot, Native Options UI & Telemetry Smoke (1–2 min):** Verify exact build stamp (`<semver>+b<N>.<sha>`) and zero Harmony errors in `LogOutput.log`; open native **Options → QoL-Craft** tab and confirm real checkboxes (no cloned dropdowns), live slider value readouts, smooth scrolling, live `STATUS` header, and setting persistence.
+3. **Stage B — Solo Functional & Edge-Case Script (5–10 min):**
+   - Trigger hotkey in-world AND with Inventory / Container UI open; confirm blocked in Chat, locker rename (`TextInput`), Pause, and Options.
+   - Partial-fit saturation toast (`Deposited X ... (full: Iron x3)`).
+   - Private locker exclusion with both `[private]` AND bare whole-word `private` (excluded from both push and pull).
+   - Base-scale reach around corners + `DebugLogging = true` warm timing check (`< 2 ms` target).
+   - Asymmetric Producer Pull: pull consumable from output-only machine (Water Collector / Auto-Crafter / Purifier); verify extra items are **never** pushed back into producers and seed/input machines are untouched.
+   - Quality / Tier Hierarchy: empty food/consumables near mixed-tier storage → pulls highest quality first; holding extras above target → keeps best, deposits lower tier first.
+   - `Alt+Click` Item Lock (`INV-2`): verify clear visual badge (survives frame-1 render), locked item stays on deposit while unlocked sibling deposits, unlock deposits cleanly, locked consumable counts toward stock target, **save + reload preserves lock**, and **quit *without* saving rolls back lock** (sidecar save-sync check!).
+   - Shortfall & capacity edge cases: out-of-range low-stock toast (`low stock: Oxygen x1`) and Phase 1 freeing slots for Phase 2 restock on a full backpack.
+4. **Stage C — Vanilla Save Safety Check:** Uninstall mod (or `DOORSTOP_DISABLE=1`), load the test save in vanilla → zero errors, exact item counts preserved.
+5. **Stage D — Live Co-op Matrix:** Modded Host + Modded Guest, Modded Host + Vanilla Guest, Vanilla Host + Modded Guest, busy-locker skip, close/reopen, and 3-player last-slot contention race + disconnect/reconnect recovery.
+6. **Stage E — Multi-Agent Parallel Evaluation Protocol:** Run agents in isolated sibling repos (`qol-craft-<game>-tryN-<agent>`), instruct them to build/verify/package `dist/*.zip` **without** installing into the shared game folder or launching the game, then install and score each zip one at a time against the exact same cloned test save and Stages A–C.
 
 ---
 
